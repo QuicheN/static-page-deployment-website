@@ -15,7 +15,9 @@ docker compose up -d          # Postgres 17 + SeaweedFS S3 (bucket: artifacts)
 cd backend
 uv sync
 uv run playwright install chromium
+uv run alembic upgrade head   # create the database schema
 uv run pytest
+uv run uvicorn app.main:app --reload   # API on :8000, try /health
 
 cd ../frontend
 pnpm install
