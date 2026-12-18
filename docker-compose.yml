@@ -1,0 +1,31 @@
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: app
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d app"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # S3-compatible object store (replaces MinIO, whose images are no longer on Docker Hub).
+  # Dev-only credentials live in docker/seaweedfs-s3.json.
+  seaweedfs:
+    image: chrislusf/seaweedfs
+    command: mini -dir=/data -ip=localhost -ip.bind=0.0.0.0 -bucket=artifacts -s3.config=/etc/seaweedfs/s3.json
+    ports:
+      - "8333:8333"
+    volumes:
+      - seaweeddata:/data
+      - ./docker/seaweedfs-s3.json:/etc/seaweedfs/s3.json:ro
+
+volumes:
+  pgdata:
+  seaweeddata:
