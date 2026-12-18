@@ -1,13 +1,24 @@
 import asyncio
 import uuid
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
+from alembic.config import Config
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.core.config import get_settings
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+
+
+def alembic_config(url: str) -> Config:
+    """Alembic config for `url`, independent of the current working directory."""
+    cfg = Config(str(BACKEND_DIR / "alembic.ini"))
+    cfg.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
+    return cfg
 
 
 def _admin_url() -> str:
@@ -35,11 +46,8 @@ def fresh_database_url() -> Iterator[str]:
 @pytest.fixture
 def migrated_database_url(fresh_database_url: str) -> str:
     from alembic import command
-    from alembic.config import Config
 
-    cfg = Config("alembic.ini")
-    cfg.set_main_option("sqlalchemy.url", fresh_database_url.replace("%", "%%"))
-    command.upgrade(cfg, "head")
+    command.upgrade(alembic_config(fresh_database_url), "head")
     return fresh_database_url
 
 
