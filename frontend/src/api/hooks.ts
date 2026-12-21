@@ -221,12 +221,15 @@ const EVENT_TYPES = [
  * The browser reconnects by itself and resumes with Last-Event-ID. */
 export function useRunEvents(runId: string) {
   const client = useQueryClient();
-  const [events, setEvents] = useState<RunEvent[]>([]);
+  // The list belongs to one run; a different run id starts a fresh list without an effect reset.
+  const [state, setState] = useState<{ runId: string; list: RunEvent[] }>({
+    runId,
+    list: [],
+  });
   const seen = useRef(new Set<number>());
 
   useEffect(() => {
     seen.current = new Set();
-    setEvents([]);
     const source = new EventSource(`${API_URL}/runs/${runId}/events`, {
       withCredentials: true,
     });
@@ -235,7 +238,10 @@ export function useRunEvents(runId: string) {
         const event = JSON.parse(e.data) as RunEvent;
         if (!seen.current.has(event.id)) {
           seen.current.add(event.id);
-          setEvents((list) => [...list, event]);
+          setState((prev) => ({
+            runId,
+            list: prev.runId === runId ? [...prev.list, event] : [event],
+          }));
         }
       } catch {
         // A frame we cannot read is not worth breaking the page for.
@@ -250,7 +256,7 @@ export function useRunEvents(runId: string) {
     return () => source.close();
   }, [client, runId]);
 
-  return events;
+  return state.runId === runId ? state.list : [];
 }
 
 export { ApiError };
