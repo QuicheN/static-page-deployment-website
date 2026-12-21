@@ -58,6 +58,15 @@ Interactive docs at http://localhost:8000/docs. Every run endpoint is owner-only
 
 The frontend's typed client is generated from `frontend/src/api/schema.json`. After changing an endpoint run `cd backend && uv run python scripts/export_openapi.py` and commit the result; CI fails if it is stale.
 
+## Hosts, the worker and a first real deploy
+
+- Run the worker next to the API: `cd backend && uv run python -m app.worker_main`. The API only queues work; the worker does it (build, browser checks, deploy).
+- `GET /hosts` lists hosting providers (Netlify first). Pass `?run_id=` to see which ones can serve that run's site. `POST /hosts/{host}/connect` with `{token}` checks the token with the host immediately and stores it encrypted; the API only ever shows its last four characters.
+- A run asks for two more approvals after the local check: `host` (`{host}`, must be connected) and `deploy` (`{host, site_name}`). Nothing is uploaded to the host before the deploy approval. The upload is a preview; it is checked in the browser and only then made live. If the check fails, whatever was live before stays live.
+- Pull requests are skipped for now (Phase 13); a finished run ends `DONE` with its live URL.
+- Real Netlify check (uses your test account, creates and deletes a throw-away site): `RUN_LIVE_NETLIFY=1 NETLIFY_TEST_TOKEN=... uv run pytest tests/test_netlify_live.py -s`.
+- Full run through the running API against a public GitHub repo: start the API and worker, sign in once in the browser at `/auth/github/login`, then see the top of `backend/scripts/drive_run.py`.
+
 ## Quality checks
 
 - Backend: `uv run ruff check . && uv run pyright && uv run pytest`
