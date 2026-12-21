@@ -158,6 +158,115 @@
         }
       }
     },
+    "/hosts": {
+      "get": {
+        "tags": [
+          "hosts"
+        ],
+        "summary": "List Hosts",
+        "operationId": "list_hosts_hosts_get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Grey out hosts that cannot serve this run's site.",
+              "title": "Run Id"
+            },
+            "description": "Grey out hosts that cannot serve this run's site."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/HostOut"
+                  },
+                  "title": "Response List Hosts Hosts Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/hosts/{host}/connect": {
+      "post": {
+        "tags": [
+          "hosts"
+        ],
+        "summary": "Connect Host",
+        "description": "Check the token with the host right now and, if it works, keep it (encrypted).",
+        "operationId": "connect_host_hosts__host__connect_post",
+        "parameters": [
+          {
+            "name": "host",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Host"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/runs": {
       "post": {
         "tags": [
@@ -611,6 +720,68 @@
         ],
         "title": "BranchOut"
       },
+      "CapabilitiesOut": {
+        "properties": {
+          "spa_routing": {
+            "type": "boolean",
+            "title": "Spa Routing"
+          },
+          "custom_headers": {
+            "type": "boolean",
+            "title": "Custom Headers"
+          }
+        },
+        "type": "object",
+        "required": [
+          "spa_routing",
+          "custom_headers"
+        ],
+        "title": "CapabilitiesOut"
+      },
+      "ConnectIn": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 8,
+            "title": "Token"
+          }
+        },
+        "type": "object",
+        "required": [
+          "token"
+        ],
+        "title": "ConnectIn"
+      },
+      "ConnectionOut": {
+        "properties": {
+          "host": {
+            "type": "string",
+            "title": "Host"
+          },
+          "token_hint": {
+            "type": "string",
+            "title": "Token Hint"
+          },
+          "account": {
+            "type": "string",
+            "title": "Account"
+          },
+          "validated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Validated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "host",
+          "token_hint",
+          "account",
+          "validated_at"
+        ],
+        "title": "ConnectionOut"
+      },
       "CreateRunIn": {
         "properties": {
           "repo_full_name": {
@@ -650,6 +821,60 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "HostOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "display_name": {
+            "type": "string",
+            "title": "Display Name"
+          },
+          "connected": {
+            "type": "boolean",
+            "title": "Connected"
+          },
+          "token_hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token Hint"
+          },
+          "available": {
+            "type": "boolean",
+            "title": "Available"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "capabilities": {
+            "$ref": "#/components/schemas/CapabilitiesOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "display_name",
+          "connected",
+          "available",
+          "capabilities"
+        ],
+        "title": "HostOut"
       },
       "MeOut": {
         "properties": {

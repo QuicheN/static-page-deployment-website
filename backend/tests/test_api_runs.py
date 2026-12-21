@@ -8,11 +8,19 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.db.models import Approval, Job, Run
-from app.orchestrator.registry import Next, WaitFor
-from app.orchestrator.states import Gate, State
+from app.orchestrator.registry import Next
+from app.orchestrator.states import State
 from app.storage.artifacts import ArtifactStore
 
-from .api_helpers import create_run, run_to_plan_gate, signed_in
+from .api_helpers import (
+    approve_gate,
+    connect_netlify,
+    create_run,
+    run_to_host_gate,
+    run_to_plan_gate,
+    signed_in,
+)
+from .fake_netlify import TOKEN, FakeNetlify
 from .orch_helpers import ScriptedStep, default_steps, drain, get_run, jobs, make_worker
 from .test_auth import FakeGitHubOAuth, make_client
 
@@ -187,22 +195,19 @@ async def test_unknown_gate_is_rejected(sessionmaker: Sm) -> None:
     assert r.status_code == 422
 
 
-async def test_host_gate_accepts_a_payload_for_now(sessionmaker: Sm) -> None:
-    """Host and deploy payloads are defined in Phase 8; until then they pass through as is."""
-    async with signed_in(sessionmaker) as client:
-        run_id = await run_to_plan_gate(sessionmaker, client)
-        await client.post(
-            f"/runs/{run_id}/approvals/plan", json={"step_attempt": 1, "payload": PLAN_OK}
+async def test_host_then_deploy_gates_record_the_choice_on_the_run(sessionmaker: Sm) -> None:
+    fake = FakeNetlify()
+    async with signed_in(sessionmaker, host_http=fake.client()) as client:
+        run_id = await run_to_host_gate(sessionmaker, client)
+        assert (await connect_netlify(client, TOKEN)).status_code == 200
+        r = await approve_gate(client, run_id, "host", {"host": "netlify"})
+        assert r.status_code == 200 and r.json()["status"] == State.AWAITING_DEPLOY_APPROVAL
+        assert r.json()["host"] == "netlify"
+        r = await approve_gate(
+            client, run_id, "deploy", {"host": "netlify", "site_name": "my-site"}
         )
-        steps = default_steps(local_check=ScriptedStep("local_check", WaitFor(Gate.HOST)))
-        await drain(make_worker(sessionmaker, steps))
-        body = (await client.get(f"/runs/{run_id}")).json()
-        assert body["awaiting"]["gate"] == "host"
-        r = await client.post(
-            f"/runs/{run_id}/approvals/host",
-            json={"step_attempt": body["awaiting"]["step_attempt"], "payload": {"host": "netlify"}},
-        )
-    assert r.status_code == 200 and r.json()["status"] == State.AWAITING_DEPLOY_APPROVAL
+    assert r.status_code == 200 and r.json()["status"] == State.DEPLOYING_PREVIEW
+    assert r.json()["site_name"] == "my-site"
 
 
 # ---- cancel -------------------------------------------------------------------------------------

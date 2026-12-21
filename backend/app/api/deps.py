@@ -1,6 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
+import httpx
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -44,6 +45,11 @@ def artifact_store(request: Request) -> ArtifactStore:
             request.app.state.settings
         )
     return store
+
+
+def host_http_client(request: Request) -> httpx.AsyncClient:
+    """The shared HTTP client for host adapters. Tests replace `app.state.host_http`."""
+    return request.app.state.host_http
 
 
 SettingsDep = Annotated[Settings, Depends(app_settings)]
