@@ -7,7 +7,6 @@ strings found in the repository. Plain HTML runs no code at all, so it needs no 
 """
 
 import asyncio
-import re
 import shutil
 import tempfile
 from dataclasses import dataclass
@@ -16,6 +15,7 @@ from pathlib import Path
 import structlog
 from pydantic import ValidationError
 
+from app.analysis.commands import is_allowed_build, is_allowed_install
 from app.analysis.models import (
     AnalysisPlan,
     ApprovalError,
@@ -48,12 +48,6 @@ LOG_TAIL_BYTES = 64 * 1024
 FAIL_TAIL_CHARS = 4000  # how much of the log goes into the step output (the rest is the artifact)
 MAX_OUTPUT_MB = 500
 
-_INSTALL_COMMANDS = re.compile(
-    r"^(npm ci|npm install"
-    r"|pnpm install( --frozen-lockfile)?"
-    r"|yarn install( --frozen-lockfile| --immutable)?)$"
-)
-_BUILD_COMMANDS = re.compile(r"^(npm|pnpm|yarn) run build$")
 _PLAIN_SKIP_TOP_LEVEL = {"node_modules"}  # dotfiles and dot-directories are skipped too
 
 
@@ -240,9 +234,9 @@ class BuildStep:
         if not isinstance(source_key, str):
             return Fail("unknown", "There is no patched source to build.")
         if plan.framework != Framework.PLAIN_HTML:
-            if not (plan.install_command and _INSTALL_COMMANDS.match(plan.install_command)):
+            if not is_allowed_install(plan.install_command):
                 return Fail("invalid_plan", "The install command in the plan is not allowed.")
-            if not (plan.build_command and _BUILD_COMMANDS.match(plan.build_command)):
+            if not is_allowed_build(plan.build_command):
                 return Fail("invalid_plan", "The build command in the plan is not allowed.")
             if not plan.output_dir or plan.output_dir == ".":
                 return Fail("invalid_plan", "The plan has no output folder.")
