@@ -37,6 +37,7 @@ class FakeSite:
     name: str
     published: str | None = None
     known_hashes: set[str] = field(default_factory=set)
+    blobs: dict[str, bytes] = field(default_factory=dict)  # sha1 -> content
 
 
 class FakeNetlify:
@@ -59,6 +60,12 @@ class FakeNetlify:
 
     def count(self, method: str, path_regex: str) -> int:
         return sum(1 for m, p in self.requests if m == method and re.search(path_regex, p))
+
+    def deploy_files(self, deploy_id: str) -> dict[str, bytes]:
+        """Every file of a deploy as a browser would get it, including ones Netlify already had."""
+        deploy = self.deploys[deploy_id]
+        blobs = self.sites[deploy.site_id].blobs
+        return {path: blobs[sha] for path, sha in deploy.files.items()} or dict(deploy.uploaded)
 
     def site_by_name(self, name: str) -> FakeSite:
         return next(s for s in self.sites.values() if s.name == name)
@@ -181,6 +188,7 @@ class FakeNetlify:
             return httpx.Response(422, json={"code": 422, "message": "unexpected file"})
         deploy.uploaded[key] = request.content
         self.sites[deploy.site_id].known_hashes.add(sha)
+        self.sites[deploy.site_id].blobs[sha] = request.content
         return httpx.Response(200, json={})
 
     def _get_deploy(self, request: httpx.Request, deploy_id: str) -> httpx.Response:
