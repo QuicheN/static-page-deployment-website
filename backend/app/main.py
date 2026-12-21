@@ -14,7 +14,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.middleware.sessions import SessionMiddleware
 
-from app.api import auth, runs
+from app.api import auth, events, repos, runs
 from app.core.config import Settings, get_settings
 from app.core.db import get_session
 from app.core.logging import configure_logging
@@ -55,7 +55,9 @@ def create_app(settings: Settings | None = None, oauth_transport: Any | None = N
         https_only=settings.backend_url.startswith("https://"),
     )
     app.include_router(auth.router)
+    app.include_router(repos.router)
     app.include_router(runs.router)
+    app.include_router(events.router)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[settings.frontend_url],
