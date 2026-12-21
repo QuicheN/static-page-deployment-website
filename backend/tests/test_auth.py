@@ -69,6 +69,7 @@ def make_client(
     fake: FakeGitHubOAuth,
     settings: Settings | None = None,
     artifacts: ArtifactStore | None = None,
+    host_http: httpx.AsyncClient | None = None,
 ) -> httpx.AsyncClient:
     settings = settings or make_settings()
     app = create_app(settings, oauth_transport=httpx2.MockTransport(fake))
@@ -83,6 +84,8 @@ def make_client(
     app.dependency_overrides[get_sessionmaker] = lambda: sm
     if artifacts is not None:
         app.state.artifacts = artifacts
+    if host_http is not None:
+        app.state.host_http = host_http
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=base_url)
 
 

@@ -23,8 +23,11 @@ from app.api.deps import (
     api_error,
     load_owned_run,
 )
-from app.db.models import Run, Step
+from app.api.hosts import latest_plan
+from app.db.models import HostConnection, Run, Step
 from app.integrations.github.client import is_valid_repo_name
+from app.integrations.hosts.base import DeployApproval, HostApproval, check_compatibility
+from app.integrations.hosts.registry import HOSTS
 from app.orchestrator.service import (
     ApprovalRejectedError,
     cancel_run,
@@ -215,6 +218,48 @@ async def _check_plan_approval(session: SessionDep, run_id: UUID, payload: dict[
     return approval.model_dump()
 
 
+async def _check_host_approval(
+    session: SessionDep, user: CurrentUser, run: Run, payload: dict[str, Any]
+) -> dict[str, Any]:
+    """The chosen host must exist, be connected for this user and be able to serve the site."""
+    try:
+        approval = HostApproval.model_validate(payload)
+    except ValidationError as exc:
+        raise api_error(422, "invalid_approval", _first_validation_message(exc)) from exc
+    if approval.host not in HOSTS:
+        raise api_error(422, "invalid_approval", f"There is no host called '{approval.host}'.")
+    connected = await session.scalar(
+        select(HostConnection.id).where(
+            HostConnection.user_id == user.id, HostConnection.host == approval.host
+        )
+    )
+    if connected is None:
+        raise api_error(
+            422,
+            "host_not_connected",
+            f"Connect your {HOSTS[approval.host].display_name} account first.",
+        )
+    ok, reason = check_compatibility(
+        HOSTS[approval.host].capabilities(), await latest_plan(session, run.id)
+    )
+    if not ok:
+        raise api_error(422, "host_unavailable", reason or "This host cannot serve the site.")
+    return approval.model_dump()
+
+
+def _check_deploy_approval(run: Run, payload: dict[str, Any]) -> dict[str, Any]:
+    """Deploy to the host the user picked, under a site name that host accepts."""
+    try:
+        approval = DeployApproval.model_validate(payload)
+    except ValidationError as exc:
+        raise api_error(422, "invalid_approval", _first_validation_message(exc)) from exc
+    if approval.host != run.host or run.host not in HOSTS:
+        raise api_error(422, "invalid_approval", "That is not the host chosen earlier in this run.")
+    if (problem := HOSTS[run.host].site_name_error(approval.site_name)) is not None:
+        raise api_error(422, "invalid_site_name", problem)
+    return approval.model_dump()
+
+
 def _first_validation_message(exc: ValidationError) -> str:
     first = exc.errors()[0]
     where = ".".join(str(p) for p in first["loc"])
@@ -231,13 +276,22 @@ async def approve(
     plan approval names fixes or variables the plan never offered."""
     run = await load_owned_run(session, user, run_id)
     payload = body.payload
-    if gate is Gate.PLAN and run.status == GATE_STATE[Gate.PLAN].value:
-        payload = await _check_plan_approval(session, run_id, payload)
+    if run.status == GATE_STATE[gate].value:  # otherwise submit_approval refuses with a 409
+        if gate is Gate.PLAN:
+            payload = await _check_plan_approval(session, run_id, payload)
+        elif gate is Gate.HOST:
+            payload = await _check_host_approval(session, user, run, payload)
+        else:
+            payload = _check_deploy_approval(run, payload)
     try:
         await submit_approval(session, run_id, gate, body.step_attempt, payload, user.id)
     except ApprovalRejectedError as exc:
         await session.rollback()
         raise api_error(409, exc.code, str(exc)) from exc
+    if gate is Gate.HOST:
+        run.host = payload["host"]
+    elif gate is Gate.DEPLOY:
+        run.site_name = payload["site_name"]
     await session.commit()
     await session.refresh(run)
     return await _detail(session, run)

@@ -9,8 +9,22 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import httpx
+from pydantic import BaseModel
 
 from app.analysis.models import AnalysisPlan, Framework
+
+
+class HostApproval(BaseModel):
+    """Payload of the host gate: which connected host the user picked."""
+
+    host: str
+
+
+class DeployApproval(BaseModel):
+    """Payload of the deploy gate: nothing is uploaded until the user sends this."""
+
+    host: str
+    site_name: str
 
 
 @dataclass(frozen=True)
@@ -69,8 +83,14 @@ class HostAdapter(ABC):
         self._token = token
         self._http = http or httpx.AsyncClient()
 
+    @classmethod
     @abstractmethod
-    def capabilities(self) -> HostCapabilities: ...
+    def capabilities(cls) -> HostCapabilities: ...
+
+    @classmethod
+    @abstractmethod
+    def site_name_error(cls, name: str) -> str | None:
+        """Why `name` cannot be a site name on this host (plain language), or None if it can."""
 
     @abstractmethod
     async def validate_token(self) -> HostAccount:

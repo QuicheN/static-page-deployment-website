@@ -305,7 +305,7 @@ async def test_get_site_returns_none_for_a_missing_site() -> None:
 
 
 def test_capabilities_say_what_netlify_can_serve() -> None:
-    caps = NetlifyAdapter(TOKEN).capabilities()
+    caps = NetlifyAdapter.capabilities()
     assert caps.static_sites and caps.spa_routing and caps.custom_headers
 
 

@@ -47,6 +47,12 @@ LIST_DEPLOYS_PER_PAGE = 100
 TIMEOUT = httpx.Timeout(60.0, connect=10.0)
 
 
+SITE_NAME_RULE = (
+    "Site names use lowercase letters, numbers and hyphens (up to 63 characters), and cannot "
+    "start or end with a hyphen."
+)
+
+
 def is_valid_site_name(name: str) -> bool:
     return bool(SITE_NAME.match(name))
 
@@ -99,10 +105,15 @@ class NetlifyAdapter(HostAdapter):
         self._poll_interval = poll_interval
         self._ready_timeout = ready_timeout
 
-    def capabilities(self) -> HostCapabilities:
+    @classmethod
+    def capabilities(cls) -> HostCapabilities:
         # Netlify publishes no size limits for file-digest deploys that we could confirm, so none
         # are claimed here.
         return HostCapabilities(static_sites=True, spa_routing=True, custom_headers=True)
+
+    @classmethod
+    def site_name_error(cls, name: str) -> str | None:
+        return None if is_valid_site_name(name) else SITE_NAME_RULE
 
     # ---- account and sites ----------------------------------------------------------------
 
@@ -290,11 +301,7 @@ class NetlifyAdapter(HostAdapter):
 
 def _require_site_name(name: str) -> None:
     if not is_valid_site_name(name):
-        raise IntegrationError(
-            IntegrationErrorCode.INVALID_CONFIG,
-            "Site names use lowercase letters, numbers and hyphens, and cannot start or end "
-            "with a hyphen.",
-        )
+        raise IntegrationError(IntegrationErrorCode.INVALID_CONFIG, SITE_NAME_RULE)
 
 
 def _site_info(body: Mapping[str, Any]) -> SiteInfo:

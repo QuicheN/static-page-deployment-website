@@ -14,6 +14,7 @@ from sqlalchemy import (
     PrimaryKeyConstraint,
     String,
     Text,
+    UniqueConstraint,
     func,
     text,
 )
@@ -114,6 +115,7 @@ class Approval(Base):
 
 class HostConnection(Base):
     __tablename__ = "host_connections"
+    __table_args__ = (UniqueConstraint("user_id", "host", name="uq_host_connections_user_host"),)
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), index=True)

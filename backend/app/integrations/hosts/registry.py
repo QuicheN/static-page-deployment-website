@@ -14,3 +14,7 @@ def is_known_host(name: str) -> bool:
 
 def make_adapter(name: str, token: str, http: httpx.AsyncClient | None = None) -> HostAdapter:
     return HOSTS[name](token, http)
+
+
+def display_name(name: str) -> str:
+    return HOSTS[name].display_name

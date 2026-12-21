@@ -26,10 +26,11 @@ async def signed_in(
     login: str = "octocat",
     gh_id: int = 583231,
     artifacts: ArtifactStore | None = None,
+    host_http: httpx.AsyncClient | None = None,
 ) -> AsyncIterator[httpx.AsyncClient]:
     """An HTTP client signed in (through the faked GitHub flow) as one user."""
     fake = FakeGitHubOAuth()
-    client = make_client(sm, fake, artifacts=artifacts)
+    client = make_client(sm, fake, artifacts=artifacts, host_http=host_http)
     with respx.mock:
         response = await sign_in(client, fake, login=login, gh_id=gh_id)
         assert response.status_code == 302
@@ -59,15 +60,44 @@ async def create_run(client: httpx.AsyncClient) -> UUID:
 
 
 async def run_to_plan_gate(
-    sm: Sm, client: httpx.AsyncClient, *, clone_artifacts: list[str] | None = None
+    sm: Sm,
+    client: httpx.AsyncClient,
+    *,
+    clone_artifacts: list[str] | None = None,
+    the_plan: AnalysisPlan | None = None,
 ) -> UUID:
     """Create a run and let fake steps carry it to the plan approval gate."""
     run_id = await create_run(client)
     steps = default_steps(
         clone=ScriptedStep("clone", Next(output={"source": "x"}, artifact_keys=clone_artifacts)),
         analyze=ScriptedStep(
-            "analyze", WaitFor(Gate.PLAN, output={"plan": plan().model_dump(mode="json")})
+            "analyze",
+            WaitFor(Gate.PLAN, output={"plan": (the_plan or plan()).model_dump(mode="json")}),
         ),
     )
+    await drain(make_worker(sm, steps))
+    return run_id
+
+
+async def connect_netlify(client: httpx.AsyncClient, token: str) -> httpx.Response:
+    return await client.post("/hosts/netlify/connect", json={"token": token})
+
+
+async def approve_gate(
+    client: httpx.AsyncClient, run_id: UUID, gate: str, payload: dict[str, Any]
+) -> httpx.Response:
+    detail = (await client.get(f"/runs/{run_id}")).json()
+    assert detail["awaiting"]["gate"] == gate, detail["status"]
+    return await client.post(
+        f"/runs/{run_id}/approvals/{gate}",
+        json={"step_attempt": detail["awaiting"]["step_attempt"], "payload": payload},
+    )
+
+
+async def run_to_host_gate(sm: Sm, client: httpx.AsyncClient) -> UUID:
+    """Plan approved; fake steps carry the run to the host gate."""
+    run_id = await run_to_plan_gate(sm, client)
+    assert (await approve_gate(client, run_id, "plan", {})).status_code == 200
+    steps = default_steps(local_check=ScriptedStep("local_check", WaitFor(Gate.HOST)))
     await drain(make_worker(sm, steps))
     return run_id
