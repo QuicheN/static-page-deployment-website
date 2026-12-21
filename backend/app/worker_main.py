@@ -56,7 +56,7 @@ def build_registry(
         CloneStep(CloneDeps(sessionmaker, secrets, GitHubClient(http), sandboxes, artifacts)),
         AnalyzeStep(AnalyzeDeps(sessionmaker, artifacts, gateway)),
         ApplyFixesStep(ApplyFixesDeps(artifacts)),
-        BuildStep(BuildDeps(sandboxes, artifacts)),
+        BuildStep(BuildDeps(sandboxes, artifacts, gateway)),
         LocalCheckStep(LocalCheckDeps(artifacts)),
         DeployPreviewStep(hosts),
         LiveCheckStep(artifacts),
