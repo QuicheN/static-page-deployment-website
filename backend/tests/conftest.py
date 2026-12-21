@@ -58,3 +58,21 @@ async def sessionmaker(migrated_database_url: str):
     engine = create_async_engine(migrated_database_url)
     yield async_sessionmaker(engine, expire_on_commit=False)
     await engine.dispose()
+
+
+@pytest.fixture
+async def artifact_store():
+    """The real object store. Anything written under runs/<id>/ for ids in `.used` is removed."""
+    from app.core.config import get_settings
+    from app.storage.artifacts import ArtifactStore, make_s3_client
+
+    settings = get_settings()
+    client = make_s3_client(settings)
+    store = ArtifactStore(client, settings.s3_bucket)
+    used: list[uuid.UUID] = []
+    store.used = used  # type: ignore[attr-defined]
+    yield store
+    for run_id in used:
+        listing = client.list_objects_v2(Bucket=settings.s3_bucket, Prefix=f"runs/{run_id}/")
+        for obj in listing.get("Contents", []):
+            client.delete_object(Bucket=settings.s3_bucket, Key=obj["Key"])

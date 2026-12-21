@@ -277,7 +277,16 @@ class Worker:
             if isinstance(result, Retry):
                 self._retry(session, run, job, row, claim, result)
             elif isinstance(result, Fail):
-                self._fail_run(session, run, job, row, result.error_code, result.message)
+                self._fail_run(
+                    session,
+                    run,
+                    job,
+                    row,
+                    result.error_code,
+                    result.message,
+                    output=result.output,
+                    artifact_keys=result.artifact_keys,
+                )
             else:
                 try:
                     self._advance(session, run, job, row, result)
@@ -367,10 +376,13 @@ class Worker:
         row: Step | None,
         code: str,
         message: str,
+        output: dict[str, Any] | None = None,
+        artifact_keys: list[str] | None = None,
     ) -> None:
         if row is not None:
             row.status = "failed"
-            row.output = {"error_code": code, "message": message}
+            row.output = {**(output or {}), "error_code": code, "message": message}
+            row.artifact_keys = artifact_keys
             row.finished_at = func.now()
         job.status = "failed"
         job.locked_by = job.locked_until = None

@@ -31,6 +31,10 @@ class ArtifactNotFoundError(ArtifactStoreError):
     pass
 
 
+class UnsafeArchiveError(ArtifactStoreError):
+    """The archive is corrupt or tries something forbidden (links, traversal). Never transient."""
+
+
 def artifact_key(run_id: UUID | str, step: str, attempt: int, name: str) -> str:
     """Build `runs/{run_id}/{step}/{attempt}/{name}`. `name` may contain `/` for sub-paths."""
     if attempt < 1:
@@ -139,7 +143,7 @@ class ArtifactStore:
         try:
             await self._call(download_and_extract)
         except tarfile.TarError as exc:
-            raise ArtifactStoreError(f"unsafe or corrupt archive: {exc}") from exc
+            raise UnsafeArchiveError(f"unsafe or corrupt archive: {exc}") from exc
 
     # ---- presigned URLs -------------------------------------------------------------------
 

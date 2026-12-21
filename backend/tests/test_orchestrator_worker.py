@@ -118,6 +118,32 @@ async def test_explicit_fail_marks_run_failed(sessionmaker: Sm) -> None:
     assert (run.status, run.error_code) == (State.FAILED, "build_failed")
 
 
+async def test_fail_records_its_output_and_artifacts_on_the_step(sessionmaker: Sm) -> None:
+    uid = await make_user(sessionmaker)
+    run_id = await new_run(sessionmaker, uid)
+    failing = ScriptedStep(
+        "analyze",
+        Fail(
+            "build_failed",
+            "It did not build.",
+            output={"exit_code": 1, "log_tail": "boom"},
+            artifact_keys=[f"runs/{run_id}/build/1/build.log"],
+        ),
+    )
+    await drain(make_worker(sessionmaker, default_steps(analyze=failing)))
+    row = next(s for s in await steps_of(sessionmaker, run_id) if s.name == "analyze")
+    assert row.status == "failed"
+    assert row.output == {
+        "exit_code": 1,
+        "log_tail": "boom",
+        "error_code": "build_failed",
+        "message": "It did not build.",
+    }
+    assert row.artifact_keys == [f"runs/{run_id}/build/1/build.log"]
+    run = await get_run(sessionmaker, run_id)
+    assert (run.status, run.error_code) == (State.FAILED, "build_failed")
+
+
 async def test_unsupported_via_analyze(sessionmaker: Sm) -> None:
     uid = await make_user(sessionmaker)
     run_id = await new_run(sessionmaker, uid)

@@ -31,6 +31,16 @@ LABEL = "deploy-assistant.sandbox"
 _KILLED_BY_TIMEOUT = 137  # 128 + SIGKILL, what `timeout -s KILL` reports
 
 
+SANDBOX_UID = 1000  # the "node" user in the sandbox image
+
+
+def _owned_by_sandbox_user(info: tarfile.TarInfo) -> tarfile.TarInfo:
+    """Uploaded files must belong to the user commands run as, not to the host's uid."""
+    info.uid = info.gid = SANDBOX_UID
+    info.uname = info.gname = "node"
+    return info
+
+
 class LocalDockerSandbox:
     def __init__(self, client: docker.DockerClient, container: Container) -> None:
         self._client = client
@@ -69,7 +79,7 @@ class LocalDockerSandbox:
             buf = io.BytesIO()
             remote_path = Path(remote)
             with tarfile.open(fileobj=buf, mode="w") as tar:
-                tar.add(local, arcname=remote_path.name)
+                tar.add(local, arcname=remote_path.name, filter=_owned_by_sandbox_user)
             buf.seek(0)
             self._mkdir(str(remote_path.parent))
             self._container.put_archive(str(remote_path.parent), buf.getvalue())
