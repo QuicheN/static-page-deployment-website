@@ -46,6 +46,25 @@ class FernetSecretStore:
             raise SecretStoreError("could not decrypt: wrong key or corrupted data") from exc
 
 
+class LazySecretStore:
+    """Builds the Fernet store on first use, so the app can start without the key set."""
+
+    def __init__(self, key: str) -> None:
+        self._key = key
+        self._store: FernetSecretStore | None = None
+
+    def _get(self) -> FernetSecretStore:
+        if self._store is None:
+            self._store = FernetSecretStore(self._key)
+        return self._store
+
+    def encrypt(self, plaintext: str) -> bytes:
+        return self._get().encrypt(plaintext)
+
+    def decrypt(self, ciphertext: bytes) -> str:
+        return self._get().decrypt(ciphertext)
+
+
 class KmsSecretStore:
     """Placeholder for production (a cloud KMS key or secrets manager). Not implemented yet."""
 

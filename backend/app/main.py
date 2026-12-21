@@ -1,7 +1,8 @@
 import asyncio
+import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Annotated
+from typing import Annotated, Any
 
 import boto3
 import structlog
@@ -11,10 +12,20 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.middleware.sessions import SessionMiddleware
 
+from app.api import auth
 from app.core.config import Settings, get_settings
 from app.core.db import get_session
 from app.core.logging import configure_logging
+from app.core.security import (
+    OAUTH_STATE_COOKIE,
+    OAUTH_STATE_MAX_AGE_SECONDS,
+    AuthNotConfiguredError,
+    derive_key,
+)
+from app.integrations.github.client import GitHubClient
+from app.storage.secrets import LazySecretStore
 
 log = structlog.get_logger()
 
@@ -26,9 +37,24 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     yield
 
 
-def create_app() -> FastAPI:
-    settings = get_settings()
+def create_app(settings: Settings | None = None, oauth_transport: Any | None = None) -> FastAPI:
+    settings = settings or get_settings()
     app = FastAPI(title="Deployment assistant API", lifespan=lifespan)
+    app.state.settings = settings
+    app.state.oauth = auth.build_oauth(settings, oauth_transport)
+    app.state.github = GitHubClient()
+    # An unset key is fine until someone uses it: sign-in endpoints report "not configured".
+    app.state.secret_store = LazySecretStore(settings.secret_encryption_key)
+    # Holds only the short-lived OAuth `state` during sign-in; our real session is separate.
+    app.add_middleware(
+        SessionMiddleware,
+        secret_key=_oauth_state_key(settings),
+        session_cookie=OAUTH_STATE_COOKIE,
+        max_age=OAUTH_STATE_MAX_AGE_SECONDS,
+        same_site="lax",
+        https_only=settings.backend_url.startswith("https://"),
+    )
+    app.include_router(auth.router)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[settings.frontend_url],
@@ -47,6 +73,13 @@ def create_app() -> FastAPI:
         return JSONResponse({"status": "ok" if ok else "degraded", **checks}, 200 if ok else 503)
 
     return app
+
+
+def _oauth_state_key(settings: Settings) -> str:
+    try:
+        return derive_key(settings.session_secret, "oauth-state")
+    except AuthNotConfiguredError:
+        return secrets.token_hex(32)  # unconfigured: sign-in is refused anyway
 
 
 async def _check_db(session: AsyncSession) -> str:
