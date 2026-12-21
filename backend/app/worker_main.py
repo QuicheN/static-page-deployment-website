@@ -17,6 +17,7 @@ from app.core.config import Settings, get_settings
 from app.core.db import get_sessionmaker
 from app.core.logging import configure_logging
 from app.integrations.github.client import GitHubClient
+from app.llm import build_gateway
 from app.orchestrator.registry import StepRegistry
 from app.orchestrator.worker import Worker
 from app.sandbox.base import SandboxProvider
@@ -26,6 +27,7 @@ from app.steps.apply_fixes import ApplyFixesDeps, ApplyFixesStep
 from app.steps.build import BuildDeps, BuildStep
 from app.steps.clone import CloneDeps, CloneStep
 from app.steps.deploy_preview import DeployPreviewStep
+from app.steps.explaining import ExplainingStep
 from app.steps.host_common import HostDeps
 from app.steps.live_check import LiveCheckStep
 from app.steps.local_check import LocalCheckDeps, LocalCheckStep
@@ -48,20 +50,22 @@ def build_registry(
     artifacts = ArtifactStore.from_settings(settings)
     sandboxes = sandboxes or get_sandbox_provider(settings)
     hosts = HostDeps(sessionmaker, secrets, artifacts, http)
+    gateway = build_gateway(settings)  # no key needed until an agent is actually called
 
     registry = StepRegistry()
-    for step in (
+    steps = (
         CloneStep(CloneDeps(sessionmaker, secrets, GitHubClient(http), sandboxes, artifacts)),
-        AnalyzeStep(AnalyzeDeps(sessionmaker, artifacts)),
+        AnalyzeStep(AnalyzeDeps(sessionmaker, artifacts, gateway)),
         ApplyFixesStep(ApplyFixesDeps(artifacts)),
-        BuildStep(BuildDeps(sandboxes, artifacts)),
+        BuildStep(BuildDeps(sandboxes, artifacts, gateway)),
         LocalCheckStep(LocalCheckDeps(artifacts)),
         DeployPreviewStep(hosts),
         LiveCheckStep(artifacts),
         PromoteStep(hosts),
         SkipOpenPrStep(),
-    ):
-        registry.register(step)
+    )
+    for step in steps:
+        registry.register(ExplainingStep(step, gateway))
     return registry
 
 

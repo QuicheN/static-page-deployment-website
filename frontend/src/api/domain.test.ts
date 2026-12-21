@@ -5,6 +5,8 @@ import {
   isTerminal,
   latestStep,
   nextStepFor,
+  parseBuildFixes,
+  parseExplanation,
   parsePlan,
   parsePreview,
   parseReport,
@@ -131,5 +133,52 @@ describe("run status and failure text", () => {
     expect(nextStepFor("build_failed")).toMatch(/build/i);
     expect(nextStepFor("something_new").length).toBeGreaterThan(10);
     expect(nextStepFor(null).length).toBeGreaterThan(10);
+  });
+});
+
+describe("agent output", () => {
+  const fix = {
+    id: "build-fix-1",
+    title: "Use / as the base",
+    description: "The base pointed at a folder that does not exist.",
+    diagnosis: "Wrong base",
+    patch: "--- a/x\n+++ b/x\n",
+  };
+
+  it("reads the fixes the build fixer made", () => {
+    const steps = [
+      { name: "build", status: "succeeded", output: { build_fixes: [fix] } },
+    ];
+    expect(parseBuildFixes(steps)).toEqual([fix]);
+  });
+
+  it("reports no fixes when there are none or the data is malformed", () => {
+    expect(parseBuildFixes([])).toEqual([]);
+    expect(
+      parseBuildFixes([{ name: "build", status: "succeeded", output: {} }]),
+    ).toEqual([]);
+    expect(
+      parseBuildFixes([
+        { name: "build", status: "succeeded", output: { build_fixes: "no" } },
+      ]),
+    ).toEqual([]);
+  });
+
+  it("reads the explanation from the newest failed step only", () => {
+    const explanation = {
+      summary: "A script crashed.",
+      likely_cause: "Probably a typo.",
+      what_you_can_do: ["Fix app.js"],
+      retry_may_help: false,
+    };
+    const steps = [
+      { name: "a", status: "succeeded", output: { explanation } },
+      { name: "local_check", status: "failed", output: { explanation } },
+    ];
+    expect(parseExplanation(steps)?.summary).toBe("A script crashed.");
+    expect(parseExplanation(steps.slice(0, 1))).toBeNull();
+    expect(
+      parseExplanation([{ name: "x", status: "failed", output: null }]),
+    ).toBeNull();
   });
 });

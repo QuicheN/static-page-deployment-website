@@ -72,6 +72,21 @@ def apply_patch(patch: str, root: Path) -> list[str]:
     return [fp.path for fp in file_patches]
 
 
+def inspect_patch(patch: str) -> list[tuple[str, bool, list[str]]]:
+    """Parse a patch without applying it: for each file, its path, whether it is created, and the
+    lines it adds. Raises `PatchError` if it is malformed. Used to vet a patch before applying."""
+    if len(patch.encode()) > MAX_PATCH_BYTES:
+        raise PatchError("patch is too large")
+    return [
+        (
+            fp.path,
+            fp.is_new,
+            [row[1:] for hunk in fp.hunks for row in hunk.lines if row.startswith("+")],
+        )
+        for fp in _parse(patch)
+    ]
+
+
 # ---- parsing --------------------------------------------------------------------------------
 
 

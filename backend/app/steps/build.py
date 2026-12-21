@@ -7,15 +7,17 @@ strings found in the repository. Plain HTML runs no code at all, so it needs no 
 """
 
 import asyncio
-import re
 import shutil
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from pathlib import Path
+from typing import Any
 
 import structlog
 from pydantic import ValidationError
 
+from app.agents.build_fixer import BuildFix, FixAttempt, NoFix, propose_fix, vet_patch
+from app.analysis.commands import is_allowed_build, is_allowed_install
 from app.analysis.models import (
     AnalysisPlan,
     ApprovalError,
@@ -23,7 +25,11 @@ from app.analysis.models import (
     PlanApproval,
     check_approval,
 )
+from app.analysis.patching import PatchError, apply_patch
 from app.core.redaction import redact
+from app.integrations.errors import IntegrationError
+from app.llm import LlmError, LlmGateway, UsageMeter
+from app.llm.results import llm_error_result
 from app.orchestrator.registry import Fail, Next, Retry, StepContext, StepResult
 from app.sandbox.base import (
     ExecResult,
@@ -47,13 +53,8 @@ SRC_DIR = "/workspace/src"
 LOG_TAIL_BYTES = 64 * 1024
 FAIL_TAIL_CHARS = 4000  # how much of the log goes into the step output (the rest is the artifact)
 MAX_OUTPUT_MB = 500
+MAX_FIX_ATTEMPTS = 3  # build fixer tries per run before we give up and show its diagnosis
 
-_INSTALL_COMMANDS = re.compile(
-    r"^(npm ci|npm install"
-    r"|pnpm install( --frozen-lockfile)?"
-    r"|yarn install( --frozen-lockfile| --immutable)?)$"
-)
-_BUILD_COMMANDS = re.compile(r"^(npm|pnpm|yarn) run build$")
 _PLAIN_SKIP_TOP_LEVEL = {"node_modules"}  # dotfiles and dot-directories are skipped too
 
 
@@ -61,6 +62,19 @@ _PLAIN_SKIP_TOP_LEVEL = {"node_modules"}  # dotfiles and dot-directories are ski
 class BuildDeps:
     sandboxes: SandboxProvider
     artifacts: ArtifactStore
+    gateway: LlmGateway | None = None  # None: a failed build just fails (no build fixer)
+
+
+@dataclass
+class _FixState:
+    """What the build fixer has done so far in this step execution."""
+
+    meter: UsageMeter
+    attempts: list[FixAttempt] = field(default_factory=list)
+    applied: list[BuildFix] = field(default_factory=list)
+    diagnosis: str = ""
+    error_code: str | None = None
+    gave_up: bool = False
 
 
 class BuildStep:
@@ -123,6 +137,7 @@ class BuildStep:
             return Fail("invalid_plan", "The plan is missing a command or an output folder.")
         log_key = artifact_key(ctx.run.id, self.name, ctx.attempt, "build.log")
         sections: list[str] = []
+        fixes = _FixState(meter=UsageMeter(ctx.llm_tokens_used))
         sandbox = await self.deps.sandboxes.create(SandboxLimits(wall_clock_seconds=1500))
         try:
             with tempfile.TemporaryDirectory() as tmp:
@@ -130,28 +145,144 @@ class BuildStep:
                 await self.deps.artifacts.extract_tar_to(source_key, source)
                 await sandbox.upload(source, SRC_DIR)
 
-            await sandbox.set_network(NetworkPolicy.PACKAGE_REGISTRIES)
-            install = await sandbox.exec(
-                plan.install_command, timeout=self.install_timeout, env={"CI": "true"}, cwd=SRC_DIR
-            )
-            sections.append(_section(plan.install_command, install))
-            if not install.ok:
-                return await self._fail("install", install, sections, log_key)
+                await sandbox.set_network(NetworkPolicy.PACKAGE_REGISTRIES)
+                install = await sandbox.exec(
+                    plan.install_command,
+                    timeout=self.install_timeout,
+                    env={"CI": "true"},
+                    cwd=SRC_DIR,
+                )
+                sections.append(_section(plan.install_command, install))
+                if not install.ok:
+                    return await self._fail("install", install, sections, log_key)
 
-            await sandbox.set_network(NetworkPolicy.NONE)  # the build must not reach out
-            build = await sandbox.exec(
-                plan.build_command,
-                timeout=self.build_timeout,
-                env={"CI": "true", **approval.env},
-                cwd=SRC_DIR,
-            )
-            sections.append(_section(plan.build_command, build))
-            if not build.ok:
-                return await self._fail("build", build, sections, log_key)
+                await sandbox.set_network(NetworkPolicy.NONE)  # the build must not reach out
+                env = {"CI": "true", **approval.env}
+                build = await sandbox.exec(
+                    plan.build_command, timeout=self.build_timeout, env=env, cwd=SRC_DIR
+                )
+                sections.append(_section(plan.build_command, build))
+                while not build.ok and self._may_try_to_fix(build, fixes):
+                    build = await self._try_fix(
+                        plan.build_command, build, env, source, sandbox, sections, fixes
+                    )
+                if not build.ok:
+                    return self._with_fixes(
+                        await self._fail("build", build, sections, log_key), fixes
+                    )
 
-            return await self._collect_output(ctx, plan, sandbox, sections, log_key)
+            result = await self._collect_output(ctx, plan, sandbox, sections, log_key)
+            if isinstance(result, Next) and fixes.applied:
+                result = await self._record_fixes(ctx, result, fixes)
+            return self._with_fixes(result, fixes)
         finally:
             await sandbox.destroy()
+
+    # ---- the build fixer: a few small, vetted patches, each followed by a fresh build ---------
+
+    def _may_try_to_fix(self, build: ExecResult, fixes: "_FixState") -> bool:
+        return (
+            self.deps.gateway is not None
+            and not build.timed_out
+            and not fixes.gave_up
+            and len(fixes.attempts) < MAX_FIX_ATTEMPTS
+        )
+
+    async def _try_fix(
+        self,
+        command: str,
+        failed: ExecResult,
+        env: dict[str, str],
+        source: Path,
+        sandbox: Sandbox,
+        sections: list[str],
+        fixes: "_FixState",
+    ) -> ExecResult:
+        """Ask the fixer about the failure, apply its patch, and build again. Returns the result
+        of the build to continue with (the same `failed` result if there was nothing to apply)."""
+        assert self.deps.gateway is not None
+        tail = redact(_section(command, failed))[-FAIL_TAIL_CHARS:]
+        try:
+            proposal = await propose_fix(
+                self.deps.gateway, fixes.meter, source, command, tail, fixes.attempts
+            )
+        except (LlmError, IntegrationError) as exc:
+            fixes.gave_up = (
+                True  # a refusal, a busy service or a spent budget: the build just fails
+            )
+            outcome = llm_error_result(exc, fixes.meter)
+            fixes.error_code = outcome.error_code if isinstance(outcome, Fail) else "model_busy"
+            log.warning("build_fixer_unavailable", error=type(exc).__name__)
+            return failed
+        if isinstance(proposal, NoFix):
+            fixes.gave_up = True
+            fixes.diagnosis = proposal.diagnosis or fixes.diagnosis
+            fixes.attempts.append(
+                FixAttempt(proposal.diagnosis, "", f"not applied: {proposal.reason}")
+            )
+            return failed
+
+        fixes.diagnosis = proposal.diagnosis
+        try:
+            vet_patch(proposal.patch)
+            changed = await asyncio.to_thread(apply_patch, proposal.patch, source)
+        except (PatchError, ValueError) as exc:
+            fixes.attempts.append(
+                FixAttempt(proposal.diagnosis, proposal.patch, f"not applied: {exc}")
+            )
+            return failed
+        for path in changed:
+            await sandbox.upload(source / path, f"{SRC_DIR}/{path}")
+        rebuilt = await sandbox.exec(command, timeout=self.build_timeout, env=env, cwd=SRC_DIR)
+        sections.append(_section(f"{command}  # after fix: {proposal.title}", rebuilt))
+        fixes.applied.append(proposal)
+        if rebuilt.ok:
+            result_note = "the build now succeeds"
+        else:
+            result_note = (
+                "the build still failed, ending with:\n"
+                + redact(_section(command, rebuilt))[-1500:]
+            )
+        fixes.attempts.append(FixAttempt(proposal.diagnosis, proposal.patch, result_note))
+        return rebuilt
+
+    async def _record_fixes(self, ctx: StepContext, result: Next, fixes: "_FixState") -> Next:
+        """Store the combined diff of what the fixer changed, for the approval screen and the PR."""
+        key = artifact_key(ctx.run.id, self.name, ctx.attempt, "build_fixes.diff")
+        diff = "".join(fix.patch for fix in fixes.applied)
+        await self.deps.artifacts.put_bytes(key, diff.encode(), "text/x-diff")
+        return replace(
+            result,
+            artifact_keys=[*(result.artifact_keys or []), key],
+            output={**(result.output or {}), "build_fixes_diff": key},
+        )
+
+    @staticmethod
+    def _with_fixes(result: StepResult, fixes: "_FixState") -> StepResult:
+        """Add what the build fixer did (and used) to a finished step result."""
+        if not isinstance(result, Next | Fail):
+            return result
+        extra: dict[str, Any] = {}
+        if fixes.applied:
+            extra["build_fixes"] = [
+                {
+                    "id": f"build-fix-{n}",
+                    "title": fix.title,
+                    "description": fix.description,
+                    "diagnosis": fix.diagnosis,
+                    "patch": fix.patch,
+                }
+                for n, fix in enumerate(fixes.applied, 1)
+            ]
+        if fixes.attempts:
+            extra["fix_attempts"] = len(fixes.attempts)
+        if fixes.error_code:
+            extra["fixer_error"] = fixes.error_code
+        usage = fixes.meter.snapshot()
+        if isinstance(result, Fail) and fixes.diagnosis:
+            extra["diagnosis"] = fixes.diagnosis
+            result = replace(result, message=f"{result.message} Our best guess: {fixes.diagnosis}")
+        return replace(result, output={**(result.output or {}), **extra}, usage=usage)
 
     async def _collect_output(
         self,
@@ -240,9 +371,9 @@ class BuildStep:
         if not isinstance(source_key, str):
             return Fail("unknown", "There is no patched source to build.")
         if plan.framework != Framework.PLAIN_HTML:
-            if not (plan.install_command and _INSTALL_COMMANDS.match(plan.install_command)):
+            if not is_allowed_install(plan.install_command):
                 return Fail("invalid_plan", "The install command in the plan is not allowed.")
-            if not (plan.build_command and _BUILD_COMMANDS.match(plan.build_command)):
+            if not is_allowed_build(plan.build_command):
                 return Fail("invalid_plan", "The build command in the plan is not allowed.")
             if not plan.output_dir or plan.output_dir == ".":
                 return Fail("invalid_plan", "The plan has no output folder.")

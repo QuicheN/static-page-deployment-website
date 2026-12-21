@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react";
 
-import type { CheckReport } from "@/api/domain";
+import type { BuildFix, CheckReport } from "@/api/domain";
 import { useApprove, useArtifactUrl, type RunDetail } from "@/api/hooks";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -11,14 +11,17 @@ import { Hint, Input, Label } from "@/components/ui/field";
 import { guideFor, suggestSiteName } from "@/lib/hosts";
 
 import { CheckReportView } from "./check-report";
+import { ChangesMade } from "./changes-made";
 
 export function DeployApproval({
   run,
   report,
+  fixes,
   stepAttempt,
 }: {
   run: RunDetail;
   report: CheckReport | null;
+  fixes: BuildFix[];
   stepAttempt: number;
 }) {
   const approve = useApprove(run.id);
@@ -43,6 +46,7 @@ export function DeployApproval({
 
   return (
     <form onSubmit={submit} className="space-y-4">
+      <ChangesMade fixes={fixes} />
       <Card className="space-y-3">
         <CardTitle>This is what we built</CardTitle>
         {shot.data ? (

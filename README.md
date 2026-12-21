@@ -77,6 +77,15 @@ The frontend's typed client is generated from `frontend/src/api/schema.json`. Af
 - A step reports its usage in its result (`usage=meter.snapshot()`); the worker adds it to the step row's `model`, `prompt_version`, `input_tokens`, `output_tokens` and `cost_usd`. Cost ignores the cached-input discount, so it can only be too high.
 - Real-API check (costs a fraction of a cent): `cd backend && RUN_LIVE_LLM=1 uv run pytest tests/test_llm_live.py -s`.
 
+## Agents
+
+Three agents, all called through the gateway. Code decides; agents only propose, and every proposal is checked before it is used. Everything from a repository (files, logs, names) goes into prompts wrapped as untrusted data, with secrets scrubbed and `.env`-style files never shown.
+
+- **Analyzer** (`app/agents/analyzer.py`): asked only when the deterministic analysis of a supported project has LOW confidence. Its commands must pass the same allowlist the build step enforces and its output folder must be a plain relative path; the result is capped at MEDIUM confidence so you always review it at the plan gate. Whether a project is unsupported is never the model's call.
+- **Build fixer** (`app/agents/build_fixer.py`, loop in `app/steps/build.py`): when the build (not the install) fails, it may read up to ten project files and proposes one small patch. A patch may not touch `package.json`, lockfiles, `.npmrc`, `.github/` or `.env*`, and may not add network calls or commands to build config. It is applied with the strict patch tool and the build runs again with the network still cut. At most three attempts, then the run fails with the model's diagnosis. Fixes that worked are listed on the deploy approval screen and stored as `build_fixes.diff` for the pull request (Phase 13).
+- **Failure explainer** (`app/agents/failure_explainer.py`, wrapper in `app/steps/explaining.py`): adds a plain-language explanation to `unknown` failures and failed browser checks. Known error codes keep their fixed messages. If the model is unavailable or over budget the original failure is returned unchanged.
+- Prompts are `backend/prompts/{role}/v1.md`. Tests use recorded model answers; none of them call the real API.
+
 ## Frontend
 
 - Run it next to the API and worker: `cd frontend && pnpm install && pnpm dev` (http://localhost:3000). It calls the API at `http://localhost:8000`; set `NEXT_PUBLIC_API_URL` to change that. `FRONTEND_URL` in `.env` must match the address you open, because the backend only allows that origin.

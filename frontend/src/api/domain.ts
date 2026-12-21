@@ -81,6 +81,25 @@ export const previewSchema = z.object({
 });
 export type Preview = z.infer<typeof previewSchema>;
 
+/** A change the build fixer made while getting the build to pass. */
+export const buildFixSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  description: z.string(),
+  diagnosis: z.string().default(""),
+  patch: z.string().default(""),
+});
+export type BuildFix = z.infer<typeof buildFixSchema>;
+
+/** A plain-language account of a failure, written by the failure explainer. */
+export const explanationSchema = z.object({
+  summary: z.string(),
+  likely_cause: z.string(),
+  what_you_can_do: z.array(z.string()).default([]),
+  retry_may_help: z.boolean().default(false),
+});
+export type Explanation = z.infer<typeof explanationSchema>;
+
 type StepLike = { name: string; status: string; output?: unknown };
 
 /** The newest step with this name (a retried step appears more than once). */
@@ -142,4 +161,20 @@ export function nextStepFor(code: string | null | undefined): string {
     default:
       return "Nothing was changed on your live site unless a run says it went live. You can start a new run.";
   }
+}
+
+/** The changes the build fixer made after the plan was approved (empty if it made none). */
+export function parseBuildFixes(steps: StepLike[]): BuildFix[] {
+  const output = latestStep(steps, "build")?.output as
+    { build_fixes?: unknown } | null | undefined;
+  const parsed = z.array(buildFixSchema).safeParse(output?.build_fixes);
+  return parsed.success ? parsed.data : [];
+}
+
+/** The explanation attached to the newest failed step, if the explainer wrote one. */
+export function parseExplanation(steps: StepLike[]): Explanation | null {
+  const failed = [...steps].reverse().find((s) => s.status === "failed");
+  const output = failed?.output as { explanation?: unknown } | null | undefined;
+  const parsed = explanationSchema.safeParse(output?.explanation);
+  return parsed.success ? parsed.data : null;
 }
