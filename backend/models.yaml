@@ -1,0 +1,50 @@
+# Which model each agent role uses. Agents ask the gateway for a role by name; nothing else in the
+# code mentions a model or a provider. To try another model, change it here (see evals in Phase 12).
+
+providers:
+  meta:
+    sdk: openai                          # any OpenAI-compatible Chat Completions API
+    base_url_env: MODEL_API_BASE_URL     # optional override; read from the environment or .env
+    default_base_url: https://api.meta.ai/v1
+    api_key_env: MODEL_API_KEY
+    structured_output: true              # sends a JSON schema; false = ask for JSON and parse it
+
+roles:
+  # max_output_tokens counts reasoning tokens too (Meta bills and caps them as output), so
+  # reasoning_effort is kept low: at the models' default (high/max) the cap could be spent thinking.
+  # `fallback` and `escalate_to` name another role. They are read by the agents that use them.
+  analyzer:
+    provider: meta
+    model: muse-spark-1.3
+    max_output_tokens: 4000
+    reasoning_effort: low
+    fallback: null
+  build_fixer:
+    provider: meta
+    model: muse-spark-1.3
+    max_output_tokens: 4000
+    reasoning_effort: low
+    escalate_to: null
+  failure_explainer:
+    provider: meta
+    model: muse-ember-1.0
+    max_output_tokens: 1000
+    reasoning_effort: low
+
+budgets:
+  max_tokens_per_run: 200000             # input + output across every step of one run
+
+# USD per million tokens, from Meta's pricing page (read 2026-12-21). Cost is estimated from
+# prompt and completion tokens only: the cached-input discount is not applied, so the estimate can
+# only be too high. A model missing from this table is recorded with no cost.
+pricing:
+  muse-spark-1.3:
+    input_per_mtok: 1.25
+    output_per_mtok: 4.25
+  muse-ember-1.0:
+    input_per_mtok: 0.10
+    output_per_mtok: 0.50
+    long_context:                        # a request over this many input tokens is billed at
+      over_input_tokens: 200000          # these rates for ALL of its tokens
+      input_per_mtok: 0.30
+      output_per_mtok: 1.50
