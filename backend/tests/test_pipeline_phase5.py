@@ -7,7 +7,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.orchestrator.registry import Next, StepContext, StepRegistry, StepResult, WaitFor
+from app.orchestrator.registry import Next, Step, StepContext, StepRegistry, StepResult, WaitFor
 from app.orchestrator.service import submit_approval
 from app.orchestrator.states import Gate, State
 from app.orchestrator.worker import Worker
@@ -15,6 +15,7 @@ from app.sandbox.local_docker import LocalDockerProvider
 from app.steps.analyze import AnalyzeDeps, AnalyzeStep
 from app.steps.apply_fixes import ApplyFixesDeps, ApplyFixesStep
 from app.steps.build import BuildDeps, BuildStep
+from app.steps.local_check import LocalCheckDeps, LocalCheckStep
 from app.storage.artifacts import ArtifactStore, artifact_key
 
 from .orch_helpers import drain, get_run, make_user, new_run, steps_of
@@ -51,7 +52,9 @@ class StopAtHost:
         return WaitFor(Gate.HOST, output={"stub": True})
 
 
-def make_worker(sm: Sm, store: ArtifactStore, fixture: Path) -> Worker:
+def make_worker(
+    sm: Sm, store: ArtifactStore, fixture: Path, local_check: Step | None = None
+) -> Worker:
     registry = StepRegistry()
     registry.register(FixtureClone(store, fixture))
     registry.register(AnalyzeStep(AnalyzeDeps(sm, store)))
@@ -59,15 +62,17 @@ def make_worker(sm: Sm, store: ArtifactStore, fixture: Path) -> Worker:
     provider = LocalDockerProvider()
     provider._ensure_image()
     registry.register(BuildStep(BuildDeps(provider, store)))
-    registry.register(StopAtHost())
+    registry.register(local_check or StopAtHost())
     return Worker(sm, registry)
 
 
-async def start(sm: Sm, store: ArtifactStore, fixture: Path) -> tuple[Worker, UUID]:
+async def start(
+    sm: Sm, store: ArtifactStore, fixture: Path, local_check: Step | None = None
+) -> tuple[Worker, UUID]:
     uid = await make_user(sm)
     run_id = await new_run(sm, uid)
     store.used.append(run_id)  # type: ignore[attr-defined]
-    return make_worker(sm, store, fixture), run_id
+    return make_worker(sm, store, fixture, local_check), run_id
 
 
 def out(step: Any) -> dict[str, Any]:
@@ -140,3 +145,40 @@ async def test_broken_build_fails_the_run_with_the_reason(
     assert run.status == State.FAILED and run.error_code == "build_failed"
     build = {s.name: s for s in await steps_of(sessionmaker, run_id)}["build"]
     assert "does-not-exist" in out(build)["log_tail"]
+
+
+# ---- the same pipeline with the real local check (Phase 6) ----------------------------------
+
+
+async def test_vite_app_passes_the_local_check_and_waits_for_a_host(
+    sessionmaker: Sm, artifact_store: ArtifactStore
+) -> None:
+    check = LocalCheckStep(LocalCheckDeps(artifact_store))
+    worker, run_id = await start(sessionmaker, artifact_store, FIXTURES / "vite-app", check)
+    await drain(worker)
+    await approve(sessionmaker, run_id, {"fix_ids": [], "env": {"VITE_SITE_NAME": "E2E Co"}})
+    await drain(worker)
+
+    assert (await get_run(sessionmaker, run_id)).status == State.AWAITING_HOST
+    steps = {s.name: s for s in await steps_of(sessionmaker, run_id)}
+    report = out(steps["local_check"])["report"]
+    assert report["passed"] is True and report["errors"] == []
+    shot = await artifact_store.get(report["screenshot_key"])
+    assert shot.startswith(b"\x89PNG")
+
+
+async def test_site_with_a_broken_asset_fails_at_the_local_check(
+    sessionmaker: Sm, artifact_store: ArtifactStore
+) -> None:
+    check = LocalCheckStep(LocalCheckDeps(artifact_store))
+    worker, run_id = await start(
+        sessionmaker, artifact_store, FIXTURES / "check-broken-asset", check
+    )
+    await drain(worker)
+    await approve(sessionmaker, run_id, {"fix_ids": [], "env": {}})
+    await drain(worker)
+
+    run = await get_run(sessionmaker, run_id)
+    assert run.status == State.FAILED and run.error_code == "local_check_failed"
+    steps = {s.name: s for s in await steps_of(sessionmaker, run_id)}
+    assert "missing-site.css" in "".join(out(steps["local_check"])["report"]["errors"])
