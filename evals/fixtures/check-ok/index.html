@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Check fixture: healthy site</title>
+    <link rel="stylesheet" href="css/site.css" />
+  </head>
+  <body>
+    <h1>Healthy site</h1>
+    <button id="toggle" type="button">Show message</button>
+    <p id="message" hidden>It works.</p>
+    <a href="about.html">About</a>
+    <script>
+      document.getElementById("toggle").addEventListener("click", function () {
+        document.getElementById("message").hidden = false;
+      });
+    </script>
+  </body>
+</html>
