@@ -1,0 +1,6 @@
+{
+  "name": "fixture-needs-backend",
+  "version": "1.0.0",
+  "scripts": { "start": "node server.js", "build": "echo no build" },
+  "dependencies": { "express": "^4.19.0", "pg": "^8.11.0" }
+}

@@ -6,6 +6,7 @@ its context and removed lines match the file exactly at the stated position, and
 only touch files that already exist (or create new ones) inside the project directory.
 """
 
+import difflib
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -208,3 +209,20 @@ def _safe_target(root: Path, rel: str) -> Path:
         if probe.is_symlink():
             raise PatchError(f"path goes through a symlink: {rel!r}")
     return target
+
+
+def make_unified_diff(path: str, old: str | None, new: str) -> str:
+    """A unified diff that `apply_patch` accepts. `old=None` means the file is being created.
+
+    Lines are split without their endings: `difflib` glues diff lines together when a source
+    line has no trailing newline.
+    """
+    old_lines = [] if old is None else old.split("\n")
+    new_lines = new.split("\n")
+    if old_lines and old_lines[-1] == "":
+        old_lines.pop()
+    if new_lines and new_lines[-1] == "":
+        new_lines.pop()
+    header_old = "/dev/null" if old is None else f"a/{path}"
+    lines = difflib.unified_diff(old_lines, new_lines, header_old, f"b/{path}", lineterm="")
+    return "\n".join(lines) + "\n"
