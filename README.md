@@ -40,6 +40,12 @@ Untrusted repository code runs only in a disposable sandbox with no secrets and 
 - `SANDBOX_PROVIDER=local_docker` (default): development only, for your own test repos. Builds `docker/sandbox/Dockerfile` on first use. Docker cannot filter by hostname, so any network policy other than "none" gives full internet.
 - `SANDBOX_PROVIDER=e2b` (with `E2B_API_KEY`): use this for any repository you do not own. Not yet exercised against the live service.
 
+## Analysis, build and browser check
+
+- `evals/fixtures/` holds the test sites: a Vite app, plain HTML, a site that needs a backend, a broken build, and three tiny sites for the browser checker (healthy, console error, broken asset).
+- The build step installs dependencies with registry-only network access, cuts the network, then builds with the approved public env vars. Plain HTML is copied without running any code.
+- The local check serves the build on `127.0.0.1` and opens it in headless Chromium (`uv run playwright install chromium` once). It checks HTTP 200, a non-empty body, uncaught errors, console errors, failed requests and one click, and takes a full-page screenshot. The browser cannot reach localhost or private addresses other than the site itself. This runs on the worker's machine, so as with the local Docker driver, use it for your own test repos only.
+
 ## Quality checks
 
 - Backend: `uv run ruff check . && uv run pyright && uv run pytest`

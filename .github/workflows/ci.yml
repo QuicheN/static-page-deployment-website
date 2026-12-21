@@ -51,6 +51,8 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pyright
+      - name: Install Chromium for the browser checker
+        run: uv run playwright install --with-deps chromium
       - run: uv run pytest
 
   frontend:
