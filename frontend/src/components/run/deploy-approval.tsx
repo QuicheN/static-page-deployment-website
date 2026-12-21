@@ -90,10 +90,11 @@ export function DeployApproval({
           </p>
         ) : null}
         <Alert tone="warning" title="Going live changes your account">
-          If a site with this name already exists on your {host ?? "hosting"}{" "}
-          account, its current content will be replaced. We upload a private
-          preview first and only switch over after it passes a final check; if
-          it does not pass, your live site stays as it is.
+          If a site with this name already exists on your{" "}
+          {guide?.displayName ?? "hosting"} account, its current content will be
+          replaced. We upload a private preview first and only switch over after
+          it passes a final check; if it does not pass, your live site stays as
+          it is.
         </Alert>
       </Card>
 

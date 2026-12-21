@@ -1,6 +1,7 @@
 /** What the UI says about each hosting provider. The backend decides what a host can do; this
  * only holds the words and links that help a person connect their account. */
 export type HostGuide = {
+  displayName: string;
   tokenName: string;
   tokenUrl: string;
   steps: string[];
@@ -11,6 +12,7 @@ export type HostGuide = {
 
 export const HOST_GUIDES: Record<string, HostGuide> = {
   netlify: {
+    displayName: "Netlify",
     tokenName: "personal access token",
     tokenUrl: "https://app.netlify.com/user/applications",
     steps: [
