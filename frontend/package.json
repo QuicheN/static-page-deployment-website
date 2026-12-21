@@ -9,7 +9,8 @@
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
     "format": "prettier --write .",
-    "generate:api": "openapi-typescript src/api/schema.json -o src/api/schema.d.ts && prettier --write src/api/schema.d.ts"
+    "generate:api": "openapi-typescript src/api/schema.json -o src/api/schema.d.ts && prettier --write src/api/schema.d.ts",
+    "test": "vitest run"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
@@ -35,7 +36,8 @@
     "openapi-typescript": "^7.13.0",
     "prettier": "^3.10.3",
     "tailwindcss": "4.3.3",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^5.1.2"
   },
   "packageManager": "pnpm@12.15.0"
 }
