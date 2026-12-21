@@ -67,9 +67,17 @@ The frontend's typed client is generated from `frontend/src/api/schema.json`. Af
 - Real Netlify check (uses your test account, creates and deletes a throw-away site): `RUN_LIVE_NETLIFY=1 NETLIFY_TEST_TOKEN=... uv run pytest tests/test_netlify_live.py -s`.
 - Full run through the running API against a public GitHub repo: start the API and worker, sign in once in the browser at `/auth/github/login`, then see the top of `backend/scripts/drive_run.py`.
 
+## Frontend
+
+- Run it next to the API and worker: `cd frontend && pnpm install && pnpm dev` (http://localhost:3000). It calls the API at `http://localhost:8000`; set `NEXT_PUBLIC_API_URL` to change that. `FRONTEND_URL` in `.env` must match the address you open, because the backend only allows that origin.
+- Sign in at the landing page. After GitHub approves you, the backend sets the session cookie and sends you back to the app.
+- The UI holds no workflow logic. It renders the run's current state and sends approvals; the backend refuses stale ones and the UI shows the reason.
+- After changing the API, regenerate the schema and types: `cd backend && uv run python scripts/export_openapi.py`, then `cd frontend && pnpm generate:api`.
+- Tests for the pure logic: `pnpm test`.
+
 ## Quality checks
 
 - Backend: `uv run ruff check . && uv run pyright && uv run pytest`
-- Frontend: `pnpm lint && pnpm typecheck && pnpm build`
+- Frontend: `pnpm lint && pnpm typecheck && pnpm test && pnpm build`
 
 Never commit `.env`, keys or tokens.
