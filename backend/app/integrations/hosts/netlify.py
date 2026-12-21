@@ -7,9 +7,13 @@ own URL and never becomes the live site until it is restored (published).
 Netlify has no idempotency key. We put ours in the deploy's `title` and look for it before
 creating a new deploy, so repeating the same deploy step finds the deploy it already made.
 
-Things the docs do not settle, to confirm with the manual test (`tests/test_netlify_live.py`):
-whether a draft deploy can be published with `restore`, whether `title` comes back on the deploy
-object, and the exact status for a taken site name.
+Confirmed against the real Netlify on 2026-12-21 (`tests/test_netlify_live.py`): a draft deploy
+can be published with `restore`, and `restore` also rolls back; `title` comes back on the deploy;
+a draft's preview URL is only reachable anonymously when the account's site protection allows it;
+the deploy list hides drafts when `deploy-previews=true` is sent, so we do not send it.
+
+Still unconfirmed: the exact status for a taken site name (we map 422 to INVALID_CONFIG), and
+whether `_redirects` in a digest deploy is honored for single-page apps.
 """
 
 import asyncio
