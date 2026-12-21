@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 from uuid import UUID
 
+from app.llm.usage import Usage
 from app.orchestrator.states import STATE_FOR_STEP, Gate, State
 
 # Run columns a step may update through its result. Everything else is orchestrator-owned.
@@ -36,6 +37,8 @@ class StepContext:
     idempotency_key: str  # pass this to every external side effect
     outputs: Mapping[str, dict[str, Any]] = field(default_factory=dict)  # step name -> output
     approvals: Mapping[str, dict[str, Any]] = field(default_factory=dict)  # gate -> payload
+    # Model tokens the run has used so far (all steps, all attempts), for the per-run budget.
+    llm_tokens_used: int = 0
 
 
 @dataclass(frozen=True)
@@ -46,6 +49,7 @@ class Next:
     next_state: State | None = None
     artifact_keys: list[str] | None = None
     run_updates: dict[str, Any] | None = None
+    usage: Usage | None = None  # model tokens and cost this step used, recorded on its row
 
 
 @dataclass(frozen=True)
@@ -56,12 +60,14 @@ class WaitFor:
     output: dict[str, Any] | None = None
     artifact_keys: list[str] | None = None
     run_updates: dict[str, Any] | None = None
+    usage: Usage | None = None
 
 
 @dataclass(frozen=True)
 class Retry:
     after_seconds: float | None = None  # None: exponential backoff
     reason: str = ""
+    usage: Usage | None = None  # tokens spent before the retry still count
 
 
 @dataclass(frozen=True)
@@ -73,6 +79,7 @@ class Fail:
     message: str
     output: dict[str, Any] | None = None
     artifact_keys: list[str] | None = None
+    usage: Usage | None = None
 
 
 StepResult = Next | WaitFor | Retry | Fail

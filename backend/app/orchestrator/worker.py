@@ -13,6 +13,7 @@ import os
 import socket
 from dataclasses import dataclass
 from datetime import timedelta
+from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -21,6 +22,7 @@ from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.db.models import Approval, Job, Run, Step
+from app.llm.usage import Usage
 from app.orchestrator.events import add_event
 from app.orchestrator.idempotency import step_key, succeeded_step
 from app.orchestrator.registry import (
@@ -188,6 +190,7 @@ class Worker:
                 idempotency_key=key,
                 outputs=await self._outputs(session, run.id),
                 approvals=await self._approvals(session, run.id),
+                llm_tokens_used=await self._tokens_used(session, run.id),
             )
             return Claim(job.id, run.id, state, step, ctx)
 
@@ -199,6 +202,21 @@ class Worker:
             .where(Step.run_id == run_id, Step.name == name, Step.status == "succeeded")
         )
         return (done or 0) + 1
+
+    @staticmethod
+    async def _tokens_used(session: AsyncSession, run_id: UUID) -> int:
+        """Model tokens every step of this run has used, so the gateway can enforce the budget."""
+        used = await session.scalar(
+            select(
+                func.coalesce(
+                    func.sum(
+                        func.coalesce(Step.input_tokens, 0) + func.coalesce(Step.output_tokens, 0)
+                    ),
+                    0,
+                )
+            ).where(Step.run_id == run_id)
+        )
+        return int(used or 0)
 
     @staticmethod
     async def _outputs(session: AsyncSession, run_id: UUID) -> dict[str, dict[str, Any]]:
@@ -267,6 +285,7 @@ class Worker:
                 session, claim.ctx.idempotency_key
             ):
                 # Cancelled (or otherwise moved on) while the step ran: record nothing new.
+                _record_usage(row, result.usage)  # the tokens were spent either way
                 row.status = "failed"
                 row.output = {"discarded": f"run is {run.status}"}
                 row.finished_at = func.now()
@@ -286,6 +305,7 @@ class Worker:
                     result.message,
                     output=result.output,
                     artifact_keys=result.artifact_keys,
+                    usage=result.usage,
                 )
             else:
                 try:
@@ -317,6 +337,7 @@ class Worker:
         for field_name, value in updates.items():
             setattr(run, field_name, value)
 
+        _record_usage(row, result.usage)
         row.status = "succeeded"
         row.output = result.output
         row.artifact_keys = result.artifact_keys
@@ -345,6 +366,7 @@ class Worker:
                 f"Step {row.name} failed {job.attempts} times. Last error: {result.reason}",
             )
             return
+        _record_usage(row, result.usage)
         delay = (
             result.after_seconds
             if result.after_seconds is not None
@@ -378,8 +400,10 @@ class Worker:
         message: str,
         output: dict[str, Any] | None = None,
         artifact_keys: list[str] | None = None,
+        usage: Usage | None = None,
     ) -> None:
         if row is not None:
+            _record_usage(row, usage)
             row.status = "failed"
             row.output = {**(output or {}), "error_code": code, "message": message}
             row.artifact_keys = artifact_keys
@@ -390,6 +414,19 @@ class Worker:
         run.error_message = message
         add_event(session, run.id, "step_failed", message, {"error_code": code})
         move_run(session, run, State.FAILED)
+
+
+def _record_usage(row: Step, usage: Usage | None) -> None:
+    """Put a step's model usage on its row. Tokens and cost add up, so a step that retried keeps
+    what its earlier attempts spent. Usage with no known price adds tokens but no cost."""
+    if usage is None:
+        return
+    row.model = usage.model
+    row.prompt_version = usage.prompt_version
+    row.input_tokens = (row.input_tokens or 0) + usage.input_tokens
+    row.output_tokens = (row.output_tokens or 0) + usage.output_tokens
+    if usage.cost_usd is not None:
+        row.cost_usd = (row.cost_usd or Decimal(0)) + usage.cost_usd
 
 
 def _snapshot(run: Run) -> RunSnapshot:

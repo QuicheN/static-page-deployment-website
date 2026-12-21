@@ -67,6 +67,16 @@ The frontend's typed client is generated from `frontend/src/api/schema.json`. Af
 - Real Netlify check (uses your test account, creates and deletes a throw-away site): `RUN_LIVE_NETLIFY=1 NETLIFY_TEST_TOKEN=... uv run pytest tests/test_netlify_live.py -s`.
 - Full run through the running API against a public GitHub repo: start the API and worker, sign in once in the browser at `/auth/github/login`, then see the top of `backend/scripts/drive_run.py`.
 
+## LLM gateway
+
+- Agents never name a model or import a provider SDK. They call `LlmGateway.run(role, messages, OutputModel, prompt_version)` and get back a validated object plus the usage.
+- `backend/models.yaml` says which model each role uses, the per-run token budget and the prices. Change a model there; no code changes.
+- Prompts are files: `backend/prompts/{role}/{version}.md`. The version is recorded on the step row.
+- Put your key in `.env` as `MODEL_API_KEY` (never commit it). The base URL defaults to Meta's `https://api.meta.ai/v1`; set `MODEL_API_BASE_URL` only to point somewhere else. The app starts without a key and fails with a clear message the first time an agent needs one.
+- A bad answer is retried once with the validation error shown to the model, then fails with `agent_output_invalid`. Every call counts towards the run's budget (reasoning tokens included); once it is spent the next call is refused with `budget_exceeded`.
+- A step reports its usage in its result (`usage=meter.snapshot()`); the worker adds it to the step row's `model`, `prompt_version`, `input_tokens`, `output_tokens` and `cost_usd`. Cost ignores the cached-input discount, so it can only be too high.
+- Real-API check (costs a fraction of a cent): `cd backend && RUN_LIVE_LLM=1 uv run pytest tests/test_llm_live.py -s`.
+
 ## Frontend
 
 - Run it next to the API and worker: `cd frontend && pnpm install && pnpm dev` (http://localhost:3000). It calls the API at `http://localhost:8000`; set `NEXT_PUBLIC_API_URL` to change that. `FRONTEND_URL` in `.env` must match the address you open, because the backend only allows that origin.
