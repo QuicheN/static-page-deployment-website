@@ -11,7 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
-from app.core.db import get_session
+from app.core.db import get_session, get_sessionmaker
 from app.core.security import (
     SESSION_COOKIE,
     AuthNotConfiguredError,
@@ -20,6 +20,7 @@ from app.core.security import (
 )
 from app.db.models import User
 from app.main import create_app
+from app.storage.artifacts import ArtifactStore
 from app.storage.secrets import FernetSecretStore
 
 SESSION_SECRET = "s" * 48
@@ -64,7 +65,10 @@ def fake_oauth() -> FakeGitHubOAuth:
 
 
 def make_client(
-    sm: Sm, fake: FakeGitHubOAuth, settings: Settings | None = None
+    sm: Sm,
+    fake: FakeGitHubOAuth,
+    settings: Settings | None = None,
+    artifacts: ArtifactStore | None = None,
 ) -> httpx.AsyncClient:
     settings = settings or make_settings()
     app = create_app(settings, oauth_transport=httpx2.MockTransport(fake))
@@ -76,6 +80,9 @@ def make_client(
             yield session
 
     app.dependency_overrides[get_session] = override
+    app.dependency_overrides[get_sessionmaker] = lambda: sm
+    if artifacts is not None:
+        app.state.artifacts = artifacts
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=base_url)
 
 
