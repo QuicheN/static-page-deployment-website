@@ -38,7 +38,7 @@ from app.integrations.hosts.base import (
 log = structlog.get_logger()
 
 API_BASE = "https://api.netlify.com/api/v1"
-SITE_NAME = re.compile(r"^[a-z0-9]([a-z0-9-]{0,60}[a-z0-9])?$")
+SITE_NAME = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
 SPA_REDIRECTS = b"/*    /index.html   200\n"
 UPLOAD_CONCURRENCY = 5
 UPLOAD_ATTEMPTS = 3
