@@ -27,7 +27,7 @@ def test_the_shipped_models_yaml_is_valid_and_matches_the_plan() -> None:
     assert set(config.roles) == {"analyzer", "build_fixer", "failure_explainer"}
     assert config.roles["analyzer"].model == "muse-spark-1.3"
     assert config.roles["analyzer"].max_output_tokens == 4000
-    assert config.roles["failure_explainer"].model == "muse-ember-1.0"
+    assert config.roles["failure_explainer"].model == "muse-ember-1.1"
     assert config.roles["failure_explainer"].max_output_tokens == 1000
     assert config.budgets.max_tokens_per_run == 200_000
     assert config.providers["meta"].default_base_url == "https://api.meta.ai/v1"
@@ -38,8 +38,9 @@ def test_the_shipped_models_yaml_is_valid_and_matches_the_plan() -> None:
 def test_prices_are_exact_decimals_not_floats() -> None:
     price = load_models_config().pricing["muse-spark-1.3"]
     assert price.input_per_mtok == Decimal("1.25") and price.output_per_mtok == Decimal("4.25")
-    tier = load_models_config().pricing["muse-ember-1.0"].long_context
-    assert tier is not None and tier.input_per_mtok == Decimal("0.3")
+    ember = load_models_config().pricing["muse-ember-1.1"]
+    assert ember.input_per_mtok == Decimal("0.07") and ember.output_per_mtok == Decimal("0.35")
+    assert ember.long_context is None  # 1.1 has no long-context premium
 
 
 def test_a_valid_minimal_config_loads(tmp_path: Path) -> None:
