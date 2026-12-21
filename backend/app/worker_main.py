@@ -17,6 +17,7 @@ from app.core.config import Settings, get_settings
 from app.core.db import get_sessionmaker
 from app.core.logging import configure_logging
 from app.integrations.github.client import GitHubClient
+from app.llm import build_gateway
 from app.orchestrator.registry import StepRegistry
 from app.orchestrator.worker import Worker
 from app.sandbox.base import SandboxProvider
@@ -48,11 +49,12 @@ def build_registry(
     artifacts = ArtifactStore.from_settings(settings)
     sandboxes = sandboxes or get_sandbox_provider(settings)
     hosts = HostDeps(sessionmaker, secrets, artifacts, http)
+    gateway = build_gateway(settings)  # no key needed until an agent is actually called
 
     registry = StepRegistry()
     for step in (
         CloneStep(CloneDeps(sessionmaker, secrets, GitHubClient(http), sandboxes, artifacts)),
-        AnalyzeStep(AnalyzeDeps(sessionmaker, artifacts)),
+        AnalyzeStep(AnalyzeDeps(sessionmaker, artifacts, gateway)),
         ApplyFixesStep(ApplyFixesDeps(artifacts)),
         BuildStep(BuildDeps(sandboxes, artifacts)),
         LocalCheckStep(LocalCheckDeps(artifacts)),

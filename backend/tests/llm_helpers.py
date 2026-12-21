@@ -54,6 +54,12 @@ def config(budget: int = 200_000, **overrides: Any) -> ModelsConfig:
                 "max_output_tokens": 4000,
                 "reasoning_effort": "low",
             },
+            "build_fixer": {
+                "provider": "meta",
+                "model": "muse-spark-1.3",
+                "max_output_tokens": 4000,
+                "reasoning_effort": "low",
+            },
             "failure_explainer": {
                 "provider": "meta",
                 "model": "muse-ember-1.0",
@@ -80,7 +86,7 @@ def config(budget: int = 200_000, **overrides: Any) -> ModelsConfig:
 
 
 def make_gateway(provider: FakeProvider, tmp_path: Path, *, budget: int = 200_000) -> LlmGateway:
-    for role in ("analyzer", "failure_explainer", "unpriced"):
-        (tmp_path / role).mkdir(exist_ok=True)
+    for role in ("analyzer", "build_fixer", "failure_explainer", "unpriced"):
+        (tmp_path / role).mkdir(parents=True, exist_ok=True)
         (tmp_path / role / "v1.md").write_text(f"You are the {role}. Be brief.")
     return LlmGateway(config(budget), lambda _name: provider, tmp_path)
