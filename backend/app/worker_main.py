@@ -27,6 +27,7 @@ from app.steps.apply_fixes import ApplyFixesDeps, ApplyFixesStep
 from app.steps.build import BuildDeps, BuildStep
 from app.steps.clone import CloneDeps, CloneStep
 from app.steps.deploy_preview import DeployPreviewStep
+from app.steps.explaining import ExplainingStep
 from app.steps.host_common import HostDeps
 from app.steps.live_check import LiveCheckStep
 from app.steps.local_check import LocalCheckDeps, LocalCheckStep
@@ -52,7 +53,7 @@ def build_registry(
     gateway = build_gateway(settings)  # no key needed until an agent is actually called
 
     registry = StepRegistry()
-    for step in (
+    steps = (
         CloneStep(CloneDeps(sessionmaker, secrets, GitHubClient(http), sandboxes, artifacts)),
         AnalyzeStep(AnalyzeDeps(sessionmaker, artifacts, gateway)),
         ApplyFixesStep(ApplyFixesDeps(artifacts)),
@@ -62,8 +63,9 @@ def build_registry(
         LiveCheckStep(artifacts),
         PromoteStep(hosts),
         SkipOpenPrStep(),
-    ):
-        registry.register(step)
+    )
+    for step in steps:
+        registry.register(ExplainingStep(step, gateway))
     return registry
 
 
