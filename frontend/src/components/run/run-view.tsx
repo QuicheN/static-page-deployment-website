@@ -3,7 +3,12 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 
-import { isTerminal, parsePlan, parseReport } from "@/api/domain";
+import {
+  isTerminal,
+  parseBuildFixes,
+  parsePlan,
+  parseReport,
+} from "@/api/domain";
 import { ApiError } from "@/api/errors";
 import { useCancel, useRun, useRunEvents, type RunDetail } from "@/api/hooks";
 import { Alert } from "@/components/ui/alert";
@@ -55,6 +60,7 @@ function Panel({ run }: { run: RunDetail }) {
         key={awaiting.step_attempt}
         run={run}
         report={parseReport(run.steps, "local_check")}
+        fixes={parseBuildFixes(run.steps)}
         stepAttempt={awaiting.step_attempt}
       />
     );

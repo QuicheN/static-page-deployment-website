@@ -1,7 +1,13 @@
 import Link from "next/link";
 import { z } from "zod";
 
-import { latestStep, nextStepFor, parsePlan, parseReport } from "@/api/domain";
+import {
+  latestStep,
+  nextStepFor,
+  parseExplanation,
+  parsePlan,
+  parseReport,
+} from "@/api/domain";
 import type { RunDetail } from "@/api/hooks";
 import { Alert } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
@@ -9,6 +15,7 @@ import { Card, CardText, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 
 import { CheckReportView } from "./check-report";
+import { ExplanationView } from "./explanation";
 
 const prSchema = z.object({ pr_url: z.string().url().optional() });
 
@@ -108,6 +115,7 @@ export function Result({ run }: { run: RunDetail }) {
   }
 
   // FAILED
+  const explanation = parseExplanation(run.steps);
   const failedReport =
     live && !live.passed
       ? { report: live, title: "Final check" }
@@ -121,6 +129,7 @@ export function Result({ run }: { run: RunDetail }) {
         <Alert tone="error" title="What went wrong">
           {run.error_message ?? "The run failed for an unknown reason."}
         </Alert>
+        {explanation ? <ExplanationView explanation={explanation} /> : null}
         <p className="text-sm">
           <strong>What to do next:</strong> {nextStepFor(run.error_code)}
         </p>
