@@ -168,6 +168,10 @@ class FakeNetlify:
 
     def _list_deploys(self, request: httpx.Request, site_id: str) -> httpx.Response:
         found = [d for d in self.deploys.values() if d.site_id == site_id]
+        if request.url.params.get("deploy-previews") == "true":
+            # Observed on the real Netlify: this filter hides our draft deploys (the list came
+            # back empty for a site that had one). Keep the fake honest about that.
+            found = [d for d in found if not d.draft]
         return httpx.Response(200, json=[self._deploy_json(d) for d in reversed(found)])
 
     def _create_deploy(self, request: httpx.Request, site_id: str) -> httpx.Response:

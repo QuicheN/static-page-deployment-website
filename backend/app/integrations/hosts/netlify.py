@@ -219,7 +219,9 @@ class NetlifyAdapter(HostAdapter):
         response = await self._request(
             "GET",
             f"/sites/{site_id}/deploys",
-            params={"per_page": str(LIST_DEPLOYS_PER_PAGE), "deploy-previews": "true"},
+            # No `deploy-previews` filter: on the real Netlify it hides draft deploys, which is
+            # what we create, so the lookup found nothing and a retry deployed twice.
+            params={"per_page": str(LIST_DEPLOYS_PER_PAGE)},
         )
         for deploy in response.json():
             if deploy.get("title") == title and deploy.get("state") == "ready":
