@@ -66,8 +66,13 @@ class Retry:
 
 @dataclass(frozen=True)
 class Fail:
+    """The step failed for good. `output` and `artifact_keys` are recorded on the step row, so a
+    failed build can still point at its logs."""
+
     error_code: str
     message: str
+    output: dict[str, Any] | None = None
+    artifact_keys: list[str] | None = None
 
 
 StepResult = Next | WaitFor | Retry | Fail
