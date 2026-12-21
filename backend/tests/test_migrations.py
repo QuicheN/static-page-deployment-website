@@ -2,13 +2,14 @@ import asyncio
 
 from alembic import command
 from alembic.autogenerate import compare_metadata
-from alembic.config import Config
 from alembic.migration import MigrationContext
 from sqlalchemy import inspect
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.db import models  # noqa: F401
 from app.db.base import Base
+
+from .conftest import alembic_config
 
 EXPECTED_TABLES = {
     "users",
@@ -20,12 +21,6 @@ EXPECTED_TABLES = {
     "jobs",
     "analysis_cache",
 }
-
-
-def _config(url: str) -> Config:
-    cfg = Config("alembic.ini")
-    cfg.set_main_option("sqlalchemy.url", url.replace("%", "%%"))
-    return cfg
 
 
 async def _tables(url: str) -> set[str]:
@@ -47,7 +42,7 @@ async def _drift(url: str) -> list:
 
 
 def test_upgrade_and_downgrade_on_fresh_database(fresh_database_url: str) -> None:
-    cfg = _config(fresh_database_url)
+    cfg = alembic_config(fresh_database_url)
     command.upgrade(cfg, "head")
     assert asyncio.run(_tables(fresh_database_url)) == EXPECTED_TABLES
     command.downgrade(cfg, "base")
@@ -55,5 +50,5 @@ def test_upgrade_and_downgrade_on_fresh_database(fresh_database_url: str) -> Non
 
 
 def test_models_match_migrations(fresh_database_url: str) -> None:
-    command.upgrade(_config(fresh_database_url), "head")
+    command.upgrade(alembic_config(fresh_database_url), "head")
     assert asyncio.run(_drift(fresh_database_url)) == []

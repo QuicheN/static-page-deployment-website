@@ -9,6 +9,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     Numeric,
     PrimaryKeyConstraint,
     String,
@@ -36,6 +37,8 @@ class User(Base):
     )
     github_id: Mapped[int] = mapped_column(BigInteger, unique=True)
     github_login: Mapped[str] = mapped_column(String(255))
+    # OAuth token, encrypted with the SecretStore. Never returned by the API or logged.
+    github_token_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary)
     created_at: Mapped[datetime] = _ts()
 
 

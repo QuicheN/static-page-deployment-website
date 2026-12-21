@@ -26,8 +26,28 @@ jobs:
       DATABASE_URL: postgresql+asyncpg://app:app@localhost:5432/app
     steps:
       - uses: actions/checkout@v4
+      - name: Start object store (SeaweedFS, from docker-compose.yml)
+        working-directory: .
+        run: docker compose up -d seaweedfs
       - uses: astral-sh/setup-uv@v5
       - run: uv sync --locked
+      - name: Wait for the object store and its bucket
+        run: |
+          uv run python - <<'PY'
+          import sys, time
+          from app.core.config import get_settings
+          from app.storage.artifacts import make_s3_client
+
+          s = get_settings()
+          client = make_s3_client(s)
+          for _ in range(60):
+              try:
+                  client.head_bucket(Bucket=s.s3_bucket)
+                  sys.exit(0)
+              except Exception:
+                  time.sleep(1)
+          sys.exit("object store did not become ready in 60s")
+          PY
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pyright
