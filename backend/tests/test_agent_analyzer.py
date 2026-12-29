@@ -235,3 +235,15 @@ async def test_budget_is_checked_before_the_call(
     result = await step.run(ctx)
     assert provider.requests == []  # refused before spending anything
     assert isinstance(result, Fail) and result.error_code == "analysis_inconclusive"
+
+
+def test_a_tool_we_have_no_name_for_is_fine_when_the_commands_and_folder_pass(
+    tmp_path: Path,
+) -> None:
+    base = analyze_source(murky_repo(tmp_path))
+    answer = AnalyzerAnswer.model_validate(
+        {**GOOD_ANSWER, "framework": "unknown", "output_dir": "public/build"}
+    )
+    merged = merge_answer(base, answer)
+    assert merged.framework == Framework.UNKNOWN
+    assert merged.output_dir == "public/build" and merged.confidence == Confidence.MEDIUM

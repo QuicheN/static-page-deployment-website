@@ -136,9 +136,9 @@ def merge_answer(base: AnalysisPlan, answer: AnalyzerAnswer) -> AnalysisPlan:
         data["framework"] == Framework.PLAIN_HTML or bool(data["build_command"])
     )
     capped = min(answer.confidence, Confidence.MEDIUM, key=_RANK.__getitem__)
-    data["confidence"] = (
-        capped if complete and data["framework"] != Framework.UNKNOWN else Confidence.LOW
-    )
+    # A framework we have no name for (rollup, parcel, a custom script) is fine as long as the
+    # build command and output folder both passed our checks.
+    data["confidence"] = capped if complete else Confidence.LOW
     data["notes"] = notes
     return AnalysisPlan.model_validate(data)
 
