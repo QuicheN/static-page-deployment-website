@@ -6,6 +6,8 @@ same rules the build step enforces, and caps the result at MEDIUM confidence so 
 reviews it at the plan gate. Deterministic code alone decides UNSUPPORTED and proposes fixes.
 """
 
+import json
+import re
 from pathlib import Path
 
 from pydantic import BaseModel, Field
@@ -23,7 +25,7 @@ from app.analysis.models import (
 from app.llm import LlmGateway, Usage, UsageMeter
 
 ROLE = "analyzer"
-PROMPT_VERSION = "v1"
+PROMPT_VERSION = "v2"  # v2: shows the script the build command runs; low only when truly unsure
 
 _CONFIG_FILES = (
     "vite.config.ts",
@@ -60,6 +62,25 @@ class AnalyzerAnswer(BaseModel):
     notes: list[str] = Field(default_factory=list, max_length=5)
 
 
+_SCRIPT_FILE = re.compile(
+    r"(?:^|[\s;&|])(?:node|tsx|ts-node|bun|deno run)\s+(?:--?\S+\s+)*"
+    r"([A-Za-z0-9_./-]+\.(?:js|mjs|cjs|ts|mts))\b"
+)
+
+
+def _build_script_files(package: str | None) -> list[str]:
+    """Project files that the build script runs directly (`node build.js`), so the model can see
+    where a custom build writes its output. Names are checked by `read_repo_file`."""
+    try:
+        scripts = json.loads(package or "{}").get("scripts", {})
+    except (ValueError, AttributeError):
+        return []
+    command = scripts.get("build") if isinstance(scripts, dict) else None
+    if not isinstance(command, str):
+        return []
+    return list(dict.fromkeys(_SCRIPT_FILE.findall(command)))[:2]
+
+
 def build_messages(root: Path, deterministic: AnalysisPlan) -> list[dict[str, str]]:
     """The user message: what code already found, then the repository's files as untrusted data."""
     root = root.resolve()
@@ -79,6 +100,10 @@ def build_messages(root: Path, deterministic: AnalysisPlan) -> list[dict[str, st
     package = read_repo_file(root, "package.json", limit=8000)
     if package is not None:
         parts.append(untrusted("package.json", package, limit=8000))
+    for name in _build_script_files(package):
+        text = read_repo_file(root, name, limit=3000)
+        if text is not None:
+            parts.append(untrusted(f"{name} (run by the build script)", text, limit=3000))
     for name in _CONFIG_FILES[:-1]:
         text = read_repo_file(root, name, limit=3000)
         if text is not None:
