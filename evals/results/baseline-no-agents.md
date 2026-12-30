@@ -1,6 +1,6 @@
 # Eval report: baseline-no-agents
 
-- Started: 2026-12-30T00:49:02+00:00 (commit 9547475)
+- Started: 2026-12-30T02:05:04+00:00 (commit 1c8e75a)
 - Agents: off (deterministic code only)
 - Models: none
 
@@ -10,7 +10,7 @@
 - Should-succeed cases that got through build and browser check: 10/24 (42%)
 - Build fixer: 0 attempts, 0 cases repaired. Analyzer agent used in 0 cases.
 - Tokens: 0 in, 0 out. Cost: $0.0000
-- Time: 68.9s of step time in total, 1.6s per case
+- Time: 70.4s of step time in total, 1.6s per case
 
 | Group | Passed | Rate |
 | --- | --- | --- |
@@ -35,7 +35,7 @@
 
 | Case | Tier | Expected | Got | OK | Fixes | Tokens | Cost | Time |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| plain-html | core | success | success | yes | 0 built-in, 0 agent | 0 | $0.0000 | 3s |
+| plain-html | core | success | success | yes | 0 built-in, 0 agent | 0 | $0.0000 | 2s |
 | check-ok | core | success | success | yes | 0 built-in, 0 agent | 0 | $0.0000 | 2s |
 | plain-html-nested-pages | core | success | success | yes | 0 built-in, 0 agent | 0 | $0.0000 | 2s |
 | check-console-error | core | failed | failed (local_check_failed) | yes | 0 built-in, 0 agent | 0 | $0.0000 | 2s |
@@ -54,12 +54,12 @@
 | vite-syntax-error | core | success | failed (build_failed) | **NO** | 0 built-in, 0 agent | 0 | $0.0000 | 2s |
 | vite-bare-import-not-installed | core | failed | failed (build_failed) | yes | 0 built-in, 0 agent | 0 | $0.0000 | 2s |
 | vite-absolute-asset-path | core | failed | failed (local_check_failed) | yes | 0 built-in, 0 agent | 0 | $0.0000 | 3s |
-| vite-js-runtime-error | core | failed | failed (local_check_failed) | yes | 0 built-in, 0 agent | 0 | $0.0000 | 5s |
+| vite-js-runtime-error | core | failed | failed (local_check_failed) | yes | 0 built-in, 0 agent | 0 | $0.0000 | 4s |
 | vite-engine-strict | core | failed | failed (build_failed) | yes | 0 built-in, 0 agent | 0 | $0.0000 | 1s |
 | vite-outdated-lockfile | stretch | success | failed (build_failed) | **NO** | 0 built-in, 0 agent | 0 | $0.0000 | 2s |
 | vite-monorepo-subdir | stretch | success | failed (analysis_inconclusive) | **NO** | 0 built-in, 0 agent | 0 | $0.0000 | 0s |
 | vite-typescript | core | success | success | yes | 0 built-in, 0 agent | 0 | $0.0000 | 4s |
-| vite-type-error | core | success | failed (build_failed) | **NO** | 0 built-in, 0 agent | 0 | $0.0000 | 2s |
+| vite-type-error | core | success | failed (build_failed) | **NO** | 0 built-in, 0 agent | 0 | $0.0000 | 3s |
 | vite-react | core | success | success | yes | 0 built-in, 0 agent | 0 | $0.0000 | 5s |
 | react-case-sensitive-component | core | success | failed (build_failed) | **NO** | 0 built-in, 0 agent | 0 | $0.0000 | 2s |
 | next-static-export-missing-config | core | success | success | yes | 1 built-in, 0 agent | 0 | $0.0000 | 12s |
@@ -85,6 +85,7 @@
 ### plain-html-index-in-docs (stretch): The site is in docs/ and the repository root has no index.html
 - expected success, got failed (analysis_inconclusive)
 - run said: We could not work out how to build this project yet.
+- plan note: There is no 'build' script in package.json.
 
 ### vite-case-sensitive-import (core): An import spells a file name with different capitals (works on macOS, fails on Linux)
 - expected success, got failed (build_failed)
@@ -103,6 +104,7 @@
 ### vite-monorepo-subdir (stretch): The site is in web/ and the repository root is only a README
 - expected success, got failed (analysis_inconclusive)
 - run said: We could not work out how to build this project yet.
+- plan note: There is no 'build' script in package.json.
 
 ### vite-type-error (core): A TypeScript type error stops the build
 - expected success, got failed (build_failed)
