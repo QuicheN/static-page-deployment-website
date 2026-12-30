@@ -184,6 +184,9 @@ async def test_the_model_sees_the_log_and_the_project_as_untrusted_data(
     assert isinstance(result, Next)
     first = fake.requests[0].messages[-1]["content"]
     assert "cannot resolve asset base" in first and '<untrusted source="build log">' in first
+    assert '<untrusted source="file list">' in first
+    assert "base.txt" in first and "build.js" in first  # the model can see what exists
+    assert ".env" not in first.split('source="file list">')[1].split("</untrusted>")[0]
     second = fake.requests[1].messages[-1]["content"]
     assert '<untrusted source="base.txt">' in second and "/oops" in second
     assert second.count("not available") == 3  # .env, the traversal and the missing file

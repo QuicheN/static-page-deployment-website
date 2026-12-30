@@ -10,13 +10,13 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from app.agents.common import read_repo_file, untrusted
+from app.agents.common import file_tree, read_repo_file, untrusted
 from app.analysis.models import Confidence
 from app.analysis.patching import PatchError, inspect_patch
 from app.llm import LlmGateway, UsageMeter
 
 ROLE = "build_fixer"
-PROMPT_VERSION = "v1"
+PROMPT_VERSION = "v2"  # v2: the opening message includes the project file list
 MAX_ROUNDS = 4  # model turns per proposal: some file reads, then a fix
 MAX_FILES_READ = 10
 MAX_FILE_CHARS = 8000
@@ -107,10 +107,12 @@ def vet_patch(patch: str) -> list[str]:
     return [path for path, _, _ in files]
 
 
-def _opening_message(command: str, log_tail: str, previous: list[FixAttempt]) -> str:
+def _opening_message(command: str, log_tail: str, previous: list[FixAttempt], tree: str) -> str:
     parts = [
         f"The build command `{command}` failed. This is the end of its log.",
         untrusted("build log", log_tail, limit=5000, keep="tail"),
+        "The project's files (names only; ask to read the ones you need):",
+        untrusted("file list", tree, limit=4000),
     ]
     if previous:
         tried = []
@@ -137,7 +139,10 @@ async def propose_fix(
     """Ask for a fix, serving the model's file requests from `root` (at most ten files in total).
     Raises the gateway's errors."""
     conversation: list[dict[str, str]] = [
-        {"role": "user", "content": _opening_message(command, log_tail, previous)}
+        {
+            "role": "user",
+            "content": _opening_message(command, log_tail, previous, file_tree(root)),
+        }
     ]
     seen: set[str] = set()
     last_diagnosis = ""

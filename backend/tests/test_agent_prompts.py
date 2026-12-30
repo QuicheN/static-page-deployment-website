@@ -33,3 +33,12 @@ def test_the_build_fixer_prompt_states_the_files_it_must_not_touch() -> None:
     text = load_prompt(build_fixer.ROLE, build_fixer.PROMPT_VERSION)
     for name in ("package.json", "lockfiles", ".env"):
         assert name in text
+
+
+def test_the_build_fixer_prompt_explains_capitalisation_mismatches() -> None:
+    text = load_prompt(build_fixer.ROLE, build_fixer.PROMPT_VERSION)
+    assert "capital" in text and "file list" in text
+
+
+def test_an_older_prompt_version_is_kept_so_past_runs_can_be_traced() -> None:
+    assert load_prompt(build_fixer.ROLE, "v1")

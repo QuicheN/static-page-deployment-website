@@ -88,5 +88,6 @@ def config(budget: int = 200_000, **overrides: Any) -> ModelsConfig:
 def make_gateway(provider: FakeProvider, tmp_path: Path, *, budget: int = 200_000) -> LlmGateway:
     for role in ("analyzer", "build_fixer", "failure_explainer", "unpriced"):
         (tmp_path / role).mkdir(parents=True, exist_ok=True)
-        (tmp_path / role / "v1.md").write_text(f"You are the {role}. Be brief.")
+        for version in ("v1", "v2"):
+            (tmp_path / role / f"{version}.md").write_text(f"You are the {role}. Be brief.")
     return LlmGateway(config(budget), lambda _name: provider, tmp_path)
