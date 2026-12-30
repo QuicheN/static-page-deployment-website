@@ -50,6 +50,13 @@ def main() -> int:
     parser.add_argument("--no-agents", action="store_true", help="deterministic code only")
     parser.add_argument("--only", action="append", default=[], metavar="CASE")
     parser.add_argument("--tier", choices=["core", "stretch"])
+    parser.add_argument(
+        "--repeat",
+        type=int,
+        default=1,
+        metavar="N",
+        help="run every case N times (model answers vary; 3 gives a steadier picture)",
+    )
     parser.add_argument("--jobs", type=int, default=3, help="runs processed at once (default 3)")
     parser.add_argument("--timeout", type=float, default=900, help="seconds allowed per run")
     parser.add_argument("--out", type=Path, default=EVALS / "results")
@@ -72,6 +79,12 @@ def main() -> int:
         cases = [c for c in cases if c.name in args.only]
     if args.tier:
         cases = [c for c in cases if c.tier == args.tier]
+    if args.repeat > 1:
+        cases = [
+            c.model_copy(update={"name": f"{c.name}-run{i}", "repeat_of": c.name})
+            for c in cases
+            for i in range(1, args.repeat + 1)
+        ]
     if args.list:
         for c in cases:
             print(f"{c.name:34} {c.tier:8} {c.category:18} expects {c.expect.outcome}")

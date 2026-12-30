@@ -39,6 +39,13 @@ class CaseSpec(BaseModel):
     base: str | None = None  # a folder under evals/ to copy first, e.g. "fixtures/vite-app"
     remove: list[str] = Field(default_factory=list)  # files to delete from the copy
     expect: Expect
+    # The case whose folder and name this is a repeat of (set when a case is run several times).
+    repeat_of: str | None = None
+
+    @property
+    def source_name(self) -> str:
+        """The name of the case this run belongs to (its own name unless it is a repeat)."""
+        return self.repeat_of or self.name
 
     @field_validator("base")
     @classmethod

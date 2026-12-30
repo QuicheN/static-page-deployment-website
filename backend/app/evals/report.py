@@ -24,6 +24,18 @@ def _rate(passed: int, total: int) -> float:
     return round(passed / total, 4) if total else 0.0
 
 
+def _flaky(cases: list[CaseSpec], verdicts: dict[str, Verdict]) -> dict[str, str]:
+    """Cases that were run more than once and did not always get the same verdict: 'passed/runs'."""
+    runs: dict[str, list[bool]] = defaultdict(list)
+    for case in cases:
+        runs[case.source_name].append(verdicts[case.name].passed)
+    return {
+        name: f"{sum(r)}/{len(r)}"
+        for name, r in sorted(runs.items())
+        if len(r) > 1 and len(set(r)) > 1
+    }
+
+
 def summarize(cases: list[CaseSpec], results: list[CaseResult]) -> dict[str, Any]:
     by_name = {r.name: r for r in results}
     verdicts: dict[str, Verdict] = {c.name: grade(c, by_name[c.name]) for c in cases}
@@ -64,6 +76,7 @@ def summarize(cases: list[CaseSpec], results: list[CaseResult]) -> dict[str, Any
         "seconds_total": round(sum(seconds), 1),
         "seconds_mean": round(sum(seconds) / len(seconds), 1) if seconds else 0.0,
         "failing": [c.name for c in cases if not verdicts[c.name].passed],
+        "flaky": _flaky(cases, verdicts),
     }
 
 
@@ -137,6 +150,10 @@ def render_markdown(info: RunInfo, cases: list[CaseSpec], results: list[CaseResu
             f"{'yes' if v.passed else '**NO**'} | {fixes} | "
             f"{r.input_tokens + r.output_tokens:,} | {cost} | {r.seconds:.0f}s |"
         )
+
+    if s["flaky"]:
+        lines += ["", "## Not stable between runs (passed/runs)", ""]
+        lines += [f"- {name}: {score}" for name, score in s["flaky"].items()]
 
     misses = [(c, grade(c, by_name[c.name])) for c in cases if not grade(c, by_name[c.name]).passed]
     if misses:

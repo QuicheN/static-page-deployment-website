@@ -23,7 +23,7 @@ def materialize(case: CaseSpec, evals_root: Path, destination: Path) -> Path:
         if not target.is_relative_to(root) or not target.exists():
             raise SpecError(f"case {case.name!r}: cannot remove {rel!r}")
         shutil.rmtree(target) if target.is_dir() else target.unlink()
-    own = evals_root / "cases" / case.name
+    own = evals_root / "cases" / case.source_name
     if own.is_dir():
         shutil.copytree(own, destination, ignore=_IGNORED, dirs_exist_ok=True, symlinks=False)
     return destination

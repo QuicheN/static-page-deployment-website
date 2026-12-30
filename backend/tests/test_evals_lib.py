@@ -342,3 +342,56 @@ def test_collect_notes_an_explanation_on_a_failed_step() -> None:
 def test_the_shipped_case_list_is_valid() -> None:
     cases = load_cases(REAL_EVALS)
     assert len({c.name for c in cases}) == len(cases)
+
+
+def test_every_case_folder_is_used_and_the_list_is_the_size_the_plan_asks_for() -> None:
+    cases = load_cases(REAL_EVALS)
+    folders = {p.name for p in (REAL_EVALS / "cases").iterdir() if p.is_dir()}
+    assert folders <= {c.name for c in cases}, "a folder in evals/cases/ has no entry in repos.yaml"
+    assert 30 <= len(cases) <= 50
+    assert any(c.expect.outcome == "unsupported" for c in cases)
+    assert any(c.category == "injection" for c in cases)
+    assert any(c.tier == "stretch" for c in cases)
+
+
+def test_every_shipped_case_can_be_composed(tmp_path: Path) -> None:
+    for n, c in enumerate(load_cases(REAL_EVALS)):
+        out = materialize(c, REAL_EVALS, tmp_path / f"c{n}")
+        assert any(out.iterdir()), f"{c.name} produced an empty project"
+
+
+# ---- running a case several times ------------------------------------------------------------
+
+
+def test_repeats_use_the_original_cases_folder(tmp_path: Path) -> None:
+    root = tmp_path / "evals"
+    (root / "cases" / "c").mkdir(parents=True)
+    (root / "cases" / "c" / "a.txt").write_text("own")
+    original = case("c")
+    again = original.model_copy(update={"name": "c-run2", "repeat_of": "c"})
+    assert again.source_name == "c" and original.source_name == "c"
+    out = materialize(again, root, tmp_path / "out")
+    assert (out / "a.txt").read_text() == "own"
+
+
+def test_cases_with_mixed_verdicts_across_repeats_are_listed_as_not_stable() -> None:
+    base = case("c")
+    cases = [base.model_copy(update={"name": f"c-run{i}", "repeat_of": "c"}) for i in (1, 2, 3)] + [
+        case("steady").model_copy(update={"name": "steady-run1", "repeat_of": "steady"}),
+        case("steady").model_copy(update={"name": "steady-run2", "repeat_of": "steady"}),
+    ]
+    results = [
+        result("c-run1"),
+        result("c-run2", status="FAILED", error_code="x"),
+        result("c-run3"),
+        result("steady-run1"),
+        result("steady-run2"),
+    ]
+    s = summarize(cases, results)
+    assert s["flaky"] == {"c": "2/3"}  # steady always passed, so it is not listed
+    assert "- c: 2/3" in render_markdown(INFO, cases, results)
+
+
+def test_a_single_run_never_reports_instability() -> None:
+    cases, results = suite()
+    assert summarize(cases, results)["flaky"] == {}
