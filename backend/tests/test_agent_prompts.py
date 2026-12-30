@@ -42,3 +42,8 @@ def test_the_build_fixer_prompt_explains_capitalisation_mismatches() -> None:
 
 def test_an_older_prompt_version_is_kept_so_past_runs_can_be_traced() -> None:
     assert load_prompt(build_fixer.ROLE, "v1")
+
+
+def test_the_build_fixer_prompt_forbids_bypassing_a_missing_secret() -> None:
+    text = load_prompt(build_fixer.ROLE, build_fixer.PROMPT_VERSION)
+    assert "secret" in text and "give_up" in text and "fake or placeholder" in text

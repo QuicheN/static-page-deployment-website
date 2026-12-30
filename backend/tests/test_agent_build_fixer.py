@@ -324,3 +324,25 @@ async def test_a_build_that_succeeds_never_calls_the_model(
     assert isinstance(result, Next) and fake.requests == []
     assert result.output is not None and "build_fixes" not in result.output
     assert result.usage is None
+
+
+async def test_a_model_patch_with_wrong_line_counts_still_applies(
+    docker: LocalDockerProvider, artifact_store: ArtifactStore, tmp_path: Path
+) -> None:
+    """Models miscount hunk lines and line numbers; the content still has to match exactly."""
+    sloppy = (
+        "--- a/base.txt\n+++ b/base.txt\n@@ -7,9 +7,9 @@\n"  # wrong start and wrong counts
+        "-/oops\n+/\n"
+    )
+    fake = FakeProvider(fix_turn(patch=sloppy))
+    ctx = await make_ctx(artifact_store, broken_project(tmp_path), node_plan())
+    result = await make_step(artifact_store, Recording(docker), fake, tmp_path).run(ctx)
+    assert isinstance(result, Next) and result.output is not None
+    assert len(result.output["build_fixes"]) == 1
+
+
+def test_vetting_accepts_a_model_patch_with_wrong_counts_but_still_applies_the_rules() -> None:
+    sloppy = "--- a/src/a.js\n+++ b/src/a.js\n@@ -1,9 +1,9 @@\n-x\n+y\n"
+    assert vet_patch(sloppy) == ["src/a.js"]
+    with pytest.raises(UnsafeFix, match="not a file we change"):
+        vet_patch("--- a/package.json\n+++ b/package.json\n@@ -1,9 +1,9 @@\n-x\n+y\n")

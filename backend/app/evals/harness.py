@@ -215,6 +215,7 @@ def collect(case_name: str, run: Run, steps: Sequence[Step], timed_out: bool) ->
         elif step.name == "build":
             result.fix_attempts += int(output.get("fix_attempts", 0))
             result.fix_log += list(output.get("fix_log", []))
+            result.fixer_error = output.get("fixer_error") or result.fixer_error
             fixes = output.get("build_fixes", [])
             result.build_fix_patches += [f.get("patch", "") for f in fixes]
             if step.status == "succeeded":

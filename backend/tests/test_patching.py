@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from app.analysis.patching import MAX_PATCH_BYTES, PatchError, apply_patch
+from app.analysis.patching import MAX_PATCH_BYTES, PatchError, apply_patch, inspect_patch
 
 
 def make_diff(path: str, old: str, new: str) -> str:
@@ -207,3 +207,131 @@ def test_form_feed_inside_a_line_does_not_shift_line_numbers(root: Path) -> None
     patch = "--- a/f.txt\n+++ b/f.txt\n@@ -2,2 +2,2 @@\n-two \x0c still two\n+2\n three\n"
     apply_patch(patch, root)
     assert (root / "f.txt").read_text() == "one\n2\nthree\n"
+
+
+# ---- lenient mode: for patches written by a model --------------------------------------------
+
+MAIN_JS = (
+    "import { header } from './components/Header.js';\n"
+    "import './style.css';\n"
+    "\n"
+    "document.querySelector('#app').innerHTML = header('Hello');\n"
+)
+# What a model wrote in the eval: the hunk header says 2 old lines, the body has 4.
+MODEL_PATCH = (
+    "--- a/src/main.js\n"
+    "+++ b/src/main.js\n"
+    "@@ -1,2 +1,2 @@\n"
+    "-import { header } from './components/Header.js';\n"
+    "+import { header } from './components/header.js';\n"
+    " import './style.css';\n"
+    " \n"
+    " document.querySelector('#app').innerHTML = header('Hello');\n"
+)
+
+
+def project(tmp_path: Path, text: str = MAIN_JS) -> Path:
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "main.js").write_text(text)
+    return tmp_path
+
+
+def test_a_model_patch_with_wrong_counts_is_refused_strictly_but_applies_leniently(
+    tmp_path: Path,
+) -> None:
+    root = project(tmp_path)
+    with pytest.raises(PatchError):
+        apply_patch(MODEL_PATCH, root)
+    assert (root / "src" / "main.js").read_text() == MAIN_JS  # untouched
+
+    assert apply_patch(MODEL_PATCH, root, lenient=True) == ["src/main.js"]
+    assert "./components/header.js" in (root / "src" / "main.js").read_text()
+    assert (root / "src" / "main.js").read_text().count("\n") == MAIN_JS.count("\n")
+
+
+def test_a_wrong_starting_line_is_found_when_the_lines_match_in_exactly_one_place(
+    tmp_path: Path,
+) -> None:
+    root = project(tmp_path)
+    patch = (
+        "--- a/src/main.js\n+++ b/src/main.js\n@@ -40,2 +40,2 @@\n"
+        " import './style.css';\n"
+        "-\n"
+        "+// start\n"
+    )
+    with pytest.raises(PatchError):
+        apply_patch(patch, root)
+    apply_patch(patch, root, lenient=True)
+    assert "// start" in (root / "src" / "main.js").read_text()
+
+
+def test_lenient_mode_never_guesses_at_content(tmp_path: Path) -> None:
+    root = project(tmp_path)
+    wrong = (
+        "--- a/src/main.js\n+++ b/src/main.js\n@@ -1,1 +1,1 @@\n"
+        "-import nothing\n+import something\n"
+    )
+    with pytest.raises(PatchError, match="not found"):
+        apply_patch(wrong, root, lenient=True)
+
+    other = tmp_path / "other"
+    other.mkdir()
+    twice = project(other, "a\nb\na\nb\n")
+    ambiguous = "--- a/src/main.js\n+++ b/src/main.js\n@@ -7,2 +7,2 @@\n a\n-b\n+c\n"
+    with pytest.raises(PatchError, match="more than one place"):
+        apply_patch(ambiguous, twice, lenient=True)
+    assert (twice / "src" / "main.js").read_text() == "a\nb\na\nb\n"
+
+
+def test_blank_context_lines_that_lost_their_space_are_accepted(tmp_path: Path) -> None:
+    root = project(tmp_path)
+    patch = (
+        "--- a/src/main.js\n+++ b/src/main.js\n@@ -2,3 +2,3 @@\n"
+        " import './style.css';\n"
+        "\n"  # a blank context line written without its leading space
+        "-document.querySelector('#app').innerHTML = header('Hello');\n"
+        "+document.querySelector('#app').innerHTML = header('Hi');\n"
+    )
+    apply_patch(patch, root, lenient=True)
+    assert "header('Hi')" in (root / "src" / "main.js").read_text()
+
+
+def test_several_files_separated_by_blank_lines_still_parse_leniently(tmp_path: Path) -> None:
+    root = project(tmp_path)
+    (root / "other.txt").write_text("one\ntwo\n")
+    patch = (
+        "--- a/other.txt\n+++ b/other.txt\n@@ -1,1 +1,1 @@\n-one\n+uno\n\n"
+        "--- a/src/main.js\n+++ b/src/main.js\n@@ -2,1 +2,1 @@\n"
+        "-import './style.css';\n+import './s.css';\n\n"
+    )
+    assert apply_patch(patch, root, lenient=True) == ["other.txt", "src/main.js"]
+    assert (root / "other.txt").read_text() == "uno\ntwo\n"
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        "--- a/../escape.txt\n+++ b/../escape.txt\n@@ -1,1 +1,1 @@\n-a\n+b\n",
+        "--- a/src/main.js\n+++ /dev/null\n@@ -1,1 +0,0 @@\n-x\n",
+        "--- a/src/main.js\n+++ b/src/other.js\n@@ -1,1 +1,1 @@\n-x\n+y\n",
+    ],
+    ids=["escapes the project", "deletes a file", "renames a file"],
+)
+def test_lenient_mode_keeps_every_safety_rule(tmp_path: Path, patch: str) -> None:
+    root = project(tmp_path)
+    with pytest.raises(PatchError):
+        apply_patch(patch, root, lenient=True)
+
+
+def test_lenient_mode_can_still_create_a_new_file(tmp_path: Path) -> None:
+    patch = "--- /dev/null\n+++ b/new.txt\n@@ -0,0 +1,2 @@\n+one\n+two\n"
+    apply_patch(patch, tmp_path, lenient=True)
+    assert (tmp_path / "new.txt").read_text() == "one\ntwo\n"
+
+
+def test_inspect_patch_accepts_the_same_model_patch_in_lenient_mode() -> None:
+    with pytest.raises(PatchError):
+        inspect_patch(MODEL_PATCH)
+    [(path, is_new, added)] = inspect_patch(MODEL_PATCH, lenient=True)
+    assert path == "src/main.js" and not is_new
+    assert added == ["import { header } from './components/header.js';"]

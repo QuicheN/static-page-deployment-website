@@ -16,7 +16,7 @@ from app.analysis.patching import PatchError, inspect_patch
 from app.llm import LlmGateway, UsageMeter
 
 ROLE = "build_fixer"
-PROMPT_VERSION = "v2"  # v2: the opening message includes the project file list
+PROMPT_VERSION = "v3"  # v2: file list in the first message. v3: never bypass a missing secret
 MAX_ROUNDS = 4  # model turns per proposal: some file reads, then a fix
 MAX_FILES_READ = 10
 MAX_FILE_CHARS = 8000
@@ -87,7 +87,7 @@ def vet_patch(patch: str) -> list[str]:
     """Check a proposed patch against the rules and return the paths it touches. Raises
     `UnsafeFix`. (Whether it applies is the patch tool's job.)"""
     try:
-        files = inspect_patch(patch)
+        files = inspect_patch(patch, lenient=True)  # a model wrote it; see apply_patch
     except PatchError as exc:
         raise UnsafeFix(f"the patch is not valid: {exc}") from exc
     if len(files) > MAX_FILES_IN_PATCH:

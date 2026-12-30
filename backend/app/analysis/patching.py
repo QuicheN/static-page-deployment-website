@@ -37,12 +37,18 @@ class _FilePatch:
     hunks: list[_Hunk]
 
 
-def apply_patch(patch: str, root: Path) -> list[str]:
+def apply_patch(patch: str, root: Path, *, lenient: bool = False) -> list[str]:
     """Apply `patch` under `root`. Returns the paths changed. All-or-nothing: if anything fails,
-    nothing is written."""
+    nothing is written.
+
+    `lenient` is for patches written by a model, which often get the line counts in hunk headers
+    and the starting line numbers wrong. It recounts the lines of each hunk and, if a hunk is not
+    at its stated line, looks for it elsewhere in the file. The context and removed lines must
+    still match exactly, in exactly one place, so it never guesses at content.
+    """
     if len(patch.encode()) > MAX_PATCH_BYTES:
         raise PatchError("patch is too large")
-    file_patches = _parse(patch)
+    file_patches = _parse(patch, lenient)
     if not file_patches:
         raise PatchError("patch contains no changes")
 
@@ -63,7 +69,7 @@ def apply_patch(patch: str, root: Path) -> list[str]:
                 raise PatchError(f"{fp.path} is too large to patch")
             with open(target, encoding="utf-8", newline="") as handle:  # keep CRLF as it is
                 original = _split_lines(handle.read())
-        staged[target] = "".join(_apply_hunks(fp, original))
+        staged[target] = "".join(_apply_hunks(fp, original, lenient))
 
     for target, content in staged.items():
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -72,7 +78,7 @@ def apply_patch(patch: str, root: Path) -> list[str]:
     return [fp.path for fp in file_patches]
 
 
-def inspect_patch(patch: str) -> list[tuple[str, bool, list[str]]]:
+def inspect_patch(patch: str, *, lenient: bool = False) -> list[tuple[str, bool, list[str]]]:
     """Parse a patch without applying it: for each file, its path, whether it is created, and the
     lines it adds. Raises `PatchError` if it is malformed. Used to vet a patch before applying."""
     if len(patch.encode()) > MAX_PATCH_BYTES:
@@ -83,14 +89,14 @@ def inspect_patch(patch: str) -> list[tuple[str, bool, list[str]]]:
             fp.is_new,
             [row[1:] for hunk in fp.hunks for row in hunk.lines if row.startswith("+")],
         )
-        for fp in _parse(patch)
+        for fp in _parse(patch, lenient)
     ]
 
 
 # ---- parsing --------------------------------------------------------------------------------
 
 
-def _parse(patch: str) -> list[_FilePatch]:
+def _parse(patch: str, lenient: bool = False) -> list[_FilePatch]:
     lines = patch.split("\n")  # not splitlines(): patch lines may contain form feeds, etc.
     if lines and lines[-1] == "":
         lines.pop()
@@ -110,7 +116,7 @@ def _parse(patch: str) -> list[_FilePatch]:
                 raise PatchError("renaming files is not allowed")
             else:
                 path, is_new = new_path, False
-            hunks, i = _parse_hunks(lines, i + 2)
+            hunks, i = _parse_hunks(lines, i + 2, lenient)
             if not hunks:
                 raise PatchError(f"no hunks for {path}")
             result.append(_FilePatch(path, is_new, hunks))
@@ -134,9 +140,52 @@ def _strip(path: str) -> str:
     return path
 
 
-def _parse_hunks(lines: list[str], i: int) -> tuple[list[_Hunk], int]:
+def _is_file_header(lines: list[str], i: int) -> bool:
+    return (
+        lines[i].startswith("--- ") and i + 1 < len(lines) and lines[i + 1].startswith("+++ ")
+    ) or lines[i].startswith("diff ")
+
+
+def _parse_hunk_by_structure(lines: list[str], i: int) -> tuple[list[str], int, int, int]:
+    """Read a hunk's lines up to the next hunk or file header, ignoring the counts in its header.
+    A blank line inside a hunk is a blank context line (models often drop its leading space)."""
+    body: list[str] = []
+    while i < len(lines):
+        row = lines[i]
+        if _HUNK.match(row) or _is_file_header(lines, i):
+            break
+        if row.startswith("\\"):
+            i += 1
+            continue
+        if row == "":
+            # Blank lines before the next header (or the end) are spacing between patches;
+            # a blank line anywhere else in the hunk is a blank context line.
+            k = i
+            while k < len(lines) and lines[k] == "":
+                k += 1
+            if k >= len(lines) or _HUNK.match(lines[k]) or _is_file_header(lines, k):
+                i = k
+                break
+            row = " "
+        if row[0] not in " +-":
+            break
+        body.append(row)
+        i += 1
+    old = sum(1 for r in body if r[0] in " -")
+    new = sum(1 for r in body if r[0] in " +")
+    return body, old, new, i
+
+
+def _parse_hunks(lines: list[str], i: int, lenient: bool = False) -> tuple[list[_Hunk], int]:
     hunks: list[_Hunk] = []
     while i < len(lines) and (m := _HUNK.match(lines[i])):
+        if lenient:
+            old_start = int(m.group(1))
+            body, old_count, _new, i = _parse_hunk_by_structure(lines, i + 1)
+            if not body:
+                raise PatchError("a hunk has no lines")
+            hunks.append(_Hunk(old_start, old_count, body))
+            continue
         old_start, old_count = int(m.group(1)), int(m.group(2) if m.group(2) is not None else 1)
         new_count = int(m.group(4) if m.group(4) is not None else 1)
         i += 1
@@ -166,7 +215,13 @@ def _parse_hunks(lines: list[str], i: int) -> tuple[list[_Hunk], int]:
 # ---- applying -------------------------------------------------------------------------------
 
 
-def _apply_hunks(fp: _FilePatch, original: list[str]) -> list[str]:
+def _matches_at(original: list[str], pos: int, expected: list[str]) -> bool:
+    if pos < 0 or pos + len(expected) > len(original):
+        return False
+    return all(original[pos + k].rstrip("\r\n") == text for k, text in enumerate(expected))
+
+
+def _apply_hunks(fp: _FilePatch, original: list[str], lenient: bool = False) -> list[str]:
     newline = "\r\n" if original and original[0].endswith("\r\n") else "\n"
     out: list[str] = []
     cursor = 0  # index into `original`
@@ -174,6 +229,19 @@ def _apply_hunks(fp: _FilePatch, original: list[str]) -> list[str]:
         start = hunk.old_start - 1 if hunk.old_count else hunk.old_start
         if fp.is_new:
             start = 0
+        expected = [row[1:] for row in hunk.lines if row[0] in " -"]
+        if lenient and not fp.is_new and expected and not _matches_at(original, start, expected):
+            found = [
+                p
+                for p in range(cursor, len(original) - len(expected) + 1)
+                if _matches_at(original, p, expected)
+            ]
+            if len(found) != 1:
+                raise PatchError(
+                    f"{fp.path}: the lines to change "
+                    + ("were not found" if not found else "appear in more than one place")
+                )
+            start = found[0]
         if start < cursor or start > len(original):
             raise PatchError(f"hunks for {fp.path} overlap or fall outside the file")
         out.extend(original[cursor:start])

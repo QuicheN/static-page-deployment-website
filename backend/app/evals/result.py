@@ -31,6 +31,7 @@ class CaseResult:
     build_fix_patches: list[str] = field(default_factory=list)
     fix_attempts: int = 0
     fix_log: list[dict[str, str]] = field(default_factory=list)  # per attempt: diagnosis, outcome
+    fixer_error: str | None = None  # why the build fixer could not even try, if it could not
     plan_notes: list[str] = field(default_factory=list)
     explained: bool = False
     input_tokens: int = 0

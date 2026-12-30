@@ -168,6 +168,8 @@ def render_markdown(info: RunInfo, cases: list[CaseSpec], results: list[CaseResu
                 f"- fix attempt {n}: {a['diagnosis'][:160]} => {a['outcome'][:160]}"
                 for n, a in enumerate(r.fix_log, 1)
             ]
+            if r.fixer_error:
+                lines.append(f"- the build fixer could not run: {r.fixer_error}")
             lines += [f"- plan note: {note[:200]}" for note in r.plan_notes]
             lines.append("")
     return "\n".join(lines) + "\n"

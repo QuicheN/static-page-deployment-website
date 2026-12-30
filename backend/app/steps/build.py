@@ -10,6 +10,7 @@ import asyncio
 import shutil
 import tempfile
 from dataclasses import dataclass, field, replace
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -225,7 +226,9 @@ class BuildStep:
         fixes.diagnosis = proposal.diagnosis
         try:
             vet_patch(proposal.patch)
-            changed = await asyncio.to_thread(apply_patch, proposal.patch, source)
+            changed = await asyncio.to_thread(
+                partial(apply_patch, proposal.patch, source, lenient=True)
+            )
         except (PatchError, ValueError) as exc:
             fixes.attempts.append(
                 FixAttempt(proposal.diagnosis, proposal.patch, f"not applied: {exc}")
