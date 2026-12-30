@@ -28,7 +28,7 @@ def test_the_shipped_models_yaml_is_valid_and_matches_the_plan() -> None:
     assert config.roles["analyzer"].model == "muse-spark-1.3"
     assert config.roles["analyzer"].max_output_tokens == 4000
     assert config.roles["failure_explainer"].model == "muse-ember-1.1"
-    assert config.roles["failure_explainer"].max_output_tokens == 1000
+    assert config.roles["failure_explainer"].max_output_tokens == 2000
     assert config.budgets.max_tokens_per_run == 200_000
     assert config.providers["meta"].default_base_url == "https://api.meta.ai/v1"
     # Every model a role uses has a price, so cost is recorded for all of them.

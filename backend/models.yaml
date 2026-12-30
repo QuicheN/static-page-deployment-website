@@ -28,7 +28,7 @@ roles:
   failure_explainer:
     provider: meta
     model: muse-ember-1.1
-    max_output_tokens: 1000
+    max_output_tokens: 2000  # reasoning tokens count against this
     reasoning_effort: low
 
 budgets:
