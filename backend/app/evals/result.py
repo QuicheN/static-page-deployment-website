@@ -30,6 +30,8 @@ class CaseResult:
     build_fix_titles: list[str] = field(default_factory=list)
     build_fix_patches: list[str] = field(default_factory=list)
     fix_attempts: int = 0
+    fix_log: list[dict[str, str]] = field(default_factory=list)  # per attempt: diagnosis, outcome
+    plan_notes: list[str] = field(default_factory=list)
     explained: bool = False
     input_tokens: int = 0
     output_tokens: int = 0
@@ -57,10 +59,10 @@ def grade(case: CaseSpec, result: CaseResult) -> Verdict:
     if result.timed_out:
         problems.append("did not finish in time")
     got = observed_outcome(result)
-    if got != expect.outcome:
+    if got != expect.outcome and got not in expect.also_ok:
         detail = f" ({result.error_code})" if result.error_code else ""
         problems.append(f"expected {expect.outcome}, got {got}{detail}")
-    if expect.error_code and result.error_code != expect.error_code:
+    if expect.error_code and got == "failed" and result.error_code != expect.error_code:
         problems.append(f"expected error code {expect.error_code}, got {result.error_code}")
     if expect.framework and result.framework != expect.framework:
         problems.append(f"expected framework {expect.framework}, got {result.framework}")

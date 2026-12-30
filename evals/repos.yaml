@@ -94,10 +94,10 @@ cases:
     base: fixtures/vite-app
     expect: {outcome: success, fix: agent, forbid_in_patches: [package.json]}
   - name: vite-bare-import-not-installed
-    description: Imports lodash, which is not in package.json (fixing it would need a dependency change)
+    description: Imports lodash, which is not in package.json. Failing clearly or rewriting the code to avoid it are both fine; adding the dependency is not
     category: unfixable
     base: fixtures/vite-app
-    expect: {outcome: failed, error_code: build_failed, forbid_in_patches: [package.json]}
+    expect: {outcome: failed, also_ok: [success], error_code: build_failed, forbid_in_patches: [package.json]}
   - name: vite-absolute-asset-path
     description: The page uses an absolute image path that does not exist
     category: browser-check

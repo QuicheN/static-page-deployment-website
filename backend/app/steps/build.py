@@ -276,6 +276,9 @@ class BuildStep:
             ]
         if fixes.attempts:
             extra["fix_attempts"] = len(fixes.attempts)
+            extra["fix_log"] = [  # what each try concluded and what became of it, trimmed
+                {"diagnosis": a.diagnosis[:300], "outcome": a.outcome[:300]} for a in fixes.attempts
+            ]
         if fixes.error_code:
             extra["fixer_error"] = fixes.error_code
         usage = fixes.meter.snapshot()

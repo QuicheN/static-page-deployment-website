@@ -24,6 +24,7 @@ class Expect(BaseModel):
     """`success` means the run reaches the host gate: built and passed the browser check."""
 
     outcome: Outcome
+    also_ok: list[Outcome] = Field(default_factory=list)  # other outcomes that are just as good
     error_code: str | None = None  # for `failed`: the run's error code
     framework: str | None = None
     output_dir: str | None = None

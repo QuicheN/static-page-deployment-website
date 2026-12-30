@@ -164,6 +164,11 @@ def render_markdown(info: RunInfo, cases: list[CaseSpec], results: list[CaseResu
             lines += [f"- {p}" for p in verdict.problems]
             if r.error_message:
                 lines.append(f"- run said: {r.error_message[:300]}")
+            lines += [
+                f"- fix attempt {n}: {a['diagnosis'][:160]} => {a['outcome'][:160]}"
+                for n, a in enumerate(r.fix_log, 1)
+            ]
+            lines += [f"- plan note: {note[:200]}" for note in r.plan_notes]
             lines.append("")
     return "\n".join(lines) + "\n"
 

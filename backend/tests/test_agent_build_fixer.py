@@ -213,6 +213,9 @@ async def test_it_gives_up_after_three_attempts_and_shows_its_diagnosis(
     assert isinstance(result, Fail) and result.error_code == "build_failed"
     assert "The asset base in base.txt is wrong." in result.message
     assert result.output is not None and result.output["fix_attempts"] == 3
+    log = result.output["fix_log"]  # kept so a failed run shows what each attempt concluded
+    assert len(log) == 3 and all(entry["diagnosis"] and entry["outcome"] for entry in log)
+    assert "the build still failed" in log[0]["outcome"]
     assert len(fake.requests) == 3
     assert len([c for c, _ in sandboxes.commands if c == "npm run build"]) == 4
     assert result.usage is not None and result.usage.input_tokens == 300

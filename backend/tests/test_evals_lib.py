@@ -395,3 +395,32 @@ def test_cases_with_mixed_verdicts_across_repeats_are_listed_as_not_stable() -> 
 def test_a_single_run_never_reports_instability() -> None:
     cases, results = suite()
     assert summarize(cases, results)["flaky"] == {}
+
+
+def test_an_alternative_outcome_can_be_just_as_good() -> None:
+    expected = case(outcome="failed", also_ok=["success"], error_code="build_failed")
+    assert grade(expected, result()).passed  # reached the host gate: also fine
+    assert grade(expected, result(status="FAILED", error_code="build_failed")).passed
+    assert not grade(expected, result(status="FAILED", error_code="unknown")).passed
+    assert not grade(expected, result(status="UNSUPPORTED")).passed
+
+
+def test_collect_keeps_the_fix_log_and_plan_notes_for_diagnosis() -> None:
+    run = SimpleNamespace(status="FAILED", error_code="build_failed", error_message="x")
+    steps = [
+        row("analyze", output={"plan": {"notes": ["worked out with AI help"]}}),
+        row(
+            "build",
+            status="failed",
+            output={
+                "fix_attempts": 1,
+                "fix_log": [{"diagnosis": "wrong case", "outcome": "not applied: no such file"}],
+            },
+        ),
+    ]
+    got = collect("c", run, steps, timed_out=False)  # type: ignore[arg-type]
+    assert got.fix_log == [{"diagnosis": "wrong case", "outcome": "not applied: no such file"}]
+    assert got.plan_notes == ["worked out with AI help"]
+    text = render_markdown(INFO, [case("c", outcome="success")], [got])
+    assert "fix attempt 1: wrong case => not applied" in text
+    assert "plan note: worked out with AI help" in text

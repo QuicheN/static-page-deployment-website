@@ -208,11 +208,13 @@ def collect(case_name: str, run: Run, steps: Sequence[Step], timed_out: bool) ->
             result.output_dir = plan.get("output_dir")
             result.confidence = plan.get("confidence")
             result.proposed_fix_ids = [f["id"] for f in plan.get("proposed_fixes", [])]
+            result.plan_notes = list(plan.get("notes", []))
             result.analyzer_agent_used = used > 0
         elif step.name == "apply_fixes" and step.status == "succeeded":
             result.applied_fix_ids = list(output.get("applied_fix_ids", []))
         elif step.name == "build":
             result.fix_attempts += int(output.get("fix_attempts", 0))
+            result.fix_log += list(output.get("fix_log", []))
             fixes = output.get("build_fixes", [])
             result.build_fix_patches += [f.get("patch", "") for f in fixes]
             if step.status == "succeeded":
