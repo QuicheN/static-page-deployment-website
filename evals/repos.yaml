@@ -1,0 +1,4 @@
+# Eval cases. Each says what a GOOD deployment assistant should do with the project, not what
+# the current code does. See evals/run.py. `tier: stretch` marks cases we expect to be hard or
+# a known gap; they are reported apart so they do not hide regressions in the core set.
+cases: []
