@@ -52,6 +52,15 @@ class LocalCheckStep:
             with tempfile.TemporaryDirectory() as tmp:
                 site = Path(tmp) / "site"
                 await self.deps.artifacts.extract_tar_to(output_key, site)
+                if not (site / "index.html").is_file():
+                    # A static server would list the folder (HTTP 200), and the check would pass
+                    # a site that shows an error page on a real host.
+                    return Fail(
+                        "no_index_html",
+                        "The built site has no index.html at its top level, so visitors to its "
+                        "address would see an error page instead of a home page.",
+                        output={"output_dir": (build or {}).get("output_dir")},
+                    )
                 with serve_directory(site) as base_url:
                     result = await self.deps.checker(base_url + "/")
         except UnsafeArchiveError:

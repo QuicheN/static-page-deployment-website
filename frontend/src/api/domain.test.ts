@@ -131,6 +131,7 @@ describe("run status and failure text", () => {
 
   it("always gives a next step, including for unknown codes", () => {
     expect(nextStepFor("build_failed")).toMatch(/build/i);
+    expect(nextStepFor("no_index_html")).toMatch(/index\.html/);
     expect(nextStepFor("something_new").length).toBeGreaterThan(10);
     expect(nextStepFor(null).length).toBeGreaterThan(10);
   });

@@ -118,3 +118,23 @@ async def test_the_checker_is_given_a_local_url_serving_the_build(
     result = await step.run(await make_ctx(artifact_store, FIXTURES / "check-ok"))
     assert isinstance(result, Next)
     assert seen and seen[0].startswith("http://127.0.0.1:")
+
+
+async def test_a_site_without_an_index_page_fails_instead_of_passing_a_folder_listing(
+    artifact_store: ArtifactStore, tmp_path: Path
+) -> None:
+    """A static server lists the folder with HTTP 200, so the browser check alone would pass it."""
+    site = tmp_path / "site"
+    site.mkdir()
+    (site / "about.html").write_text("<!doctype html><title>About</title><h1>About</h1>")
+    called = False
+
+    async def checker(url: str) -> CheckResult:
+        nonlocal called
+        called = True
+        raise AssertionError("the browser should not even be started")
+
+    step = LocalCheckStep(LocalCheckDeps(artifact_store, checker))
+    result = await step.run(await make_ctx(artifact_store, site, build=None))
+    assert isinstance(result, Fail) and result.error_code == "no_index_html"
+    assert "index.html" in result.message and called is False

@@ -147,6 +147,8 @@ export function nextStepFor(code: string | null | undefined): string {
       return "Your hosting token no longer works. Connect the host again with a new token, then start a new run.";
     case "build_failed":
       return "The build did not succeed. Fix the error above in your repository, push, and start a new run.";
+    case "no_index_html":
+      return "Add an index.html at the top level of the site (or point the build at the folder that has it), push, and start a new run.";
     case "local_check_failed":
     case "live_check_failed":
       return "The site loaded with problems, so nothing was changed on your live site. Fix them and start a new run.";
