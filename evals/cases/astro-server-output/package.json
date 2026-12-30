@@ -1,0 +1,11 @@
+{
+  "name": "eval-astro",
+  "private": true,
+  "version": "0.0.0",
+  "scripts": {
+    "build": "astro build"
+  },
+  "dependencies": {
+    "astro": "^5.0.0"
+  }
+}
