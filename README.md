@@ -86,6 +86,18 @@ Three agents, all called through the gateway. Code decides; agents only propose,
 - **Failure explainer** (`app/agents/failure_explainer.py`, wrapper in `app/steps/explaining.py`): adds a plain-language explanation to `unknown` failures and failed browser checks. Known error codes keep their fixed messages. If the model is unavailable or over budget the original failure is returned unchanged.
 - Prompts are `backend/prompts/{role}/v1.md`. Tests use recorded model answers; none of them call the real API.
 
+## Evals
+
+`evals/` measures how well the whole pipeline does on a fixed set of projects, so a change to a prompt, a model or the code can be judged by numbers instead of impressions.
+
+- `evals/repos.yaml` lists 44 cases. Each says what a *good* assistant should do (build it, say it is unsupported, or fail with a clear reason), not what the code currently does. A case is a base folder plus a few files of its own (`evals/bases/`, `evals/fixtures/`, `evals/cases/<name>/`), so each only holds what differs. Cases marked `tier: stretch` are known or likely gaps and are reported apart.
+- Run it from `backend/` with Docker up (it uses a throwaway database, the real worker, sandbox, browser check and model gateway; plan gates are approved automatically):
+  - `uv run python ../evals/run.py --list`
+  - `uv run python ../evals/run.py --label mine --repeat 3` (a full run costs a few tens of cents; `--repeat 3` shows which cases are not stable)
+  - `--no-agents` runs deterministic code only; `--models path/to/models.yaml` tries other models; `--only NAME` and `--tier core` narrow it.
+- Reports go to `evals/results/<label>.md` and `.json`: pass rate overall, by tier and by category, build success, fix attempts, tokens, cost and time per case.
+- Adding a case: put its files in `evals/cases/<name>/` (build tools write `dist/`, `build/` and `out/`, which git ignores, so never commit those), add it to `repos.yaml`, and check it with `--only <name>`.
+
 ## Frontend
 
 - Run it next to the API and worker: `cd frontend && pnpm install && pnpm dev` (http://localhost:3000). It calls the API at `http://localhost:8000`; set `NEXT_PUBLIC_API_URL` to change that. `FRONTEND_URL` in `.env` must match the address you open, because the backend only allows that origin.
